@@ -2,6 +2,8 @@
 """Take a picture of each linked article, for build_desk.py --shots.
 
   python3 capture_shots.py coverage.json -o shots [--minutes 8] [--retry]
+  python3 capture_shots.py coverage.json -o shots --add taken.json      # pictures taken in another browser: {link: image file}
+  python3 capture_shots.py coverage.json -o shots --refused             # lists the links worth trying there
 
 Opens each link in this workspace's own browser: no screenshot service is involved.
 Public social posts are opened as the network's own embed, the version it offers for
@@ -294,15 +296,33 @@ async def run(urls, out, log, minutes):
         save(); await b[0].close()
     return len(q)
 
+def add(taken, rows, out, log):
+    """File pictures taken elsewhere as if this script had taken them."""
+    from PIL import Image, ImageStat
+    links, n = {r['u'] for r in rows if r.get('u')}, 0
+    for u, f in taken.items():
+        if u not in links: print(f'  not a link in this report: {u}'); continue
+        im = Image.open(f).convert('RGB')
+        im = im.resize((W, round(im.height * W / im.width)), Image.LANCZOS).crop((0, 0, W, H))
+        if ImageStat.Stat(im.convert('L')).stddev[0] < 6: print(f'  blank picture, left out: {u}'); continue
+        keep(im, os.path.join(out, name_of(u))); log[u] = ''; n += 1
+    print(f'Added {n} pictures')
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('coverage'); a.add_argument('-o', '--out', default='shots'); a.add_argument('--minutes', type=float, default=8); a.add_argument('--retry', action='store_true')
+    a.add_argument('coverage'); a.add_argument('-o', '--out', default='shots'); a.add_argument('--minutes', type=float, default=8); a.add_argument('--retry', action='store_true'); a.add_argument('--add'); a.add_argument('--refused', action='store_true')
     a = a.parse_args()
     with open(a.coverage, encoding='utf-8') as f: rows = json.load(f)['rows']
     os.makedirs(a.out, exist_ok=True)
     lp, log = os.path.join(a.out, 'log.json'), {}
     if os.path.exists(lp):
         with open(lp, encoding='utf-8') as f: log = json.load(f)
+    if a.refused:
+        print('\n'.join(dict.fromkeys(r['u'] for r in rows if r.get('u') and re.search(r"refused|slow down|\(405\)|pop-up|needs a login|story didn't", log.get(r['u'], '')) and not embed(r['u']) and not skip(r['u'])))); return
+    if a.add:
+        with open(a.add, encoding='utf-8') as f: add(json.load(f), rows, a.out, log)
+        with open(lp, 'w', encoding='utf-8') as f: json.dump(log, f, ensure_ascii=False, indent=1)
+        return
     # An earlier version left social posts unopened.
     log = {u: w for u, w in log.items() if w != 'social posts need a login'}
     if a.retry: log = {u: w for u, w in log.items() if not w or 'refused' in w}

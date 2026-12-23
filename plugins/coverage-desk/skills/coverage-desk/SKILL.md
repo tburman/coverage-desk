@@ -69,7 +69,21 @@ What the picture shows depends on the link:
 
 Profile pages, short links such as lnkd.in, Threads, TikTok and file-transfer links are not opened.
 
-Timeouts and "slow down" answers get one more try by themselves at the end. Some publishers refuse automated browsers, and links die or sit behind logins. After three refusals in a row and no success, the script stops asking that site. Those articles become words-only clippings that say why. Report them plainly by site and count. Don't try to get past a refusal by disguising the browser, using a cache or mirror, or sending the link to a screenshot service: the publisher said no, and the links may be client work. `--retry` tries the other failures again and leaves refusals alone.
+Timeouts and "slow down" answers get one more try by themselves at the end. Some publishers refuse automated browsers, and links die or sit behind logins. After three refusals in a row and no success, the script stops asking that site. Never disguise the browser, use a cache or mirror, or send a link to a screenshot service: the links may be client work. `--retry` tries the other failures again and leaves refusals alone.
+
+### Second pass for refused pages: the user's own browser
+
+Many publishers that turn away the workspace's browser open normally in an ordinary one on the user's computer. If this session has the built-in browser's tools (they need the Claude desktop app open) or Claude in Chrome's, offer a second pass when a report has more than a few refusals, saying how many links and that it takes about 10 seconds each. Go ahead without asking if the user already told you to use their browser.
+
+1. `python3 scripts/capture_shots.py coverage.json -o shots --refused` lists the links worth trying.
+2. Set the tab to 1000x750. For each link: open it, wait 4 to 5 seconds, take a full-size screenshot. Group links from a site that has already worked, 3 or 4 to a batch. Send each new site on its own, because one refusal loses the whole batch's pictures.
+3. Look at every picture. Close a pop-up with its own close button and refuse optional cookies; never accept. Leave out a page that is still covered.
+4. Each screenshot result names the file it was saved to. Write `taken.json` as `{"<link exactly as listed>": "<image file>"}` and run `python3 scripts/capture_shots.py coverage.json -o shots --add taken.json`.
+5. Set the tab back to its normal size.
+
+Respect what the browser tools say. If one needs the user's confirmation that they may use a site, collect those sites and ask once, in one question. If a site is off limits, leave it, and don't try it another way. Only try a "verify you are human" check if the tools' own permission card allows it. Don't sign in anywhere or fill in forms.
+
+Whatever is still refused becomes a words-only clipping that says why. Report those plainly by site and count. A 405 or similar code can be a refusal rather than a dead link, so don't call a link dead unless a real browser agrees.
 
 If almost nothing could be opened, the workspace's network access is probably restricted. Say so, and offer the desk without screenshots.
 

@@ -27,6 +27,6 @@ On the desk:
 
 ## Good to know
 
-- Screenshots are taken by opening each article on the publisher's own site. Instagram, Facebook, X and LinkedIn posts are shown as the network's own embed, and YouTube links as the video's thumbnail. Some sites refuse, and private posts can't be shown. Those clippings show the headline and say why there is no picture.
+- Screenshots are taken by opening each article on the publisher's own site. Instagram, Facebook, X and LinkedIn posts are shown as the network's own embed, and YouTube links as the video's thumbnail. Some sites refuse, and private posts can't be shown. With the Claude desktop app open, Claude can try the refused ones again in your own browser. Any still missing show the headline and say why there is no picture.
 - The desk is private to you. If you share it, the full article list and every link go with it.
 - Check your organisation's rules before putting client coverage into any online tool.
