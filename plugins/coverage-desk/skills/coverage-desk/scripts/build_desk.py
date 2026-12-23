@@ -61,7 +61,7 @@ def add_shots(rows, folder):
     urls, across, down = list(place), 4, 6
     for w, q in ((480, 72), (480, 58), (400, 58), (320, 58), (260, 55), (200, 50)):
         h, sheets = w * 3 // 4, []
-        if len(urls) * w * h > 60_000_000 and w > 200: continue  # total picture area: keeps big desks light to draw
+        if len(urls) * w * h > 66_000_000 and w > 200: continue  # total picture area: keeps big desks light to draw
         for i in range(0, len(urls), across * down):
             sheet = Image.new('RGB', (w * across, h * down), '#e8dfca')
             for k, u in enumerate(urls[i:i + across * down]):
