@@ -20,7 +20,6 @@ html,body { margin:0;height:100%;overflow:hidden;background:#2b1a0f;font:14px/1.
 #pileName { width:160px }
 button.go { background:linear-gradient(180deg,#d9a84e,#a87424);color:#2a1909;border-color:#e7c37a }
 .note.dim { opacity:.14 }
-.far .note.picked { outline-width:16px;outline-offset:2px }
 .viewport.selecting { cursor:crosshair }
 button[aria-pressed=true] { background:linear-gradient(180deg,#d9a84e,#a87424);color:#2a1909;border-color:#e7c37a }
 /* A pile's name tag: grab it to move or select the whole pile. It stays readable however far out you zoom. */
@@ -44,6 +43,12 @@ button:active { transform:translateY(1px) }
 .world { position:absolute;top:0;left:0;width:2600px;height:1900px;transform-origin:0 0;contain:layout style }
 /* No will-change here: it holds the whole desk in graphics memory at close-up sharpness, and the page flickers when that runs out. */
 .desk { position:absolute;inset:0 }
+/* The clippings as pictures, drawn over the real ones whenever the desk moves or is too far out to read. */
+.flat { position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none;z-index:999999;display:none }
+.asflat .flat { display:block }
+.asflat .notes { opacity:0 }
+.asflat .note { transition:none }
+.asflat .note .x,.asflat .note a { pointer-events:none }
 .wood { position:absolute;top:0;left:0;width:2600px;height:1900px;pointer-events:none }
 .desk-hint { position:absolute;top:18px;left:62px;color:rgba(249,228,190,.55);font:italic 13px Georgia,serif;letter-spacing:.02em;pointer-events:none;user-select:none;text-shadow:0 1px 1px rgba(30,15,5,.5) }
 .note { position:absolute;top:0;left:0;width:var(--nw,272px);padding:17px 13px 12px;background:linear-gradient(160deg,#fffdf4,#f3e7cb);display:flex;flex-direction:column;gap:6px;
@@ -93,9 +98,7 @@ button:active { transform:translateY(1px) }
 .shots .clip { height:274px }
 .shots .clip h3 { -webkit-line-clamp:3;flex:none }
 .shots .clip .foot { margin-top:auto }
-.clip .shot { height:155px;flex:none;border:1px solid rgba(80,55,25,.28);border-radius:2px;background-color:#e8dfca;background-repeat:no-repeat;background-image:var(--big),var(--tiny);pointer-events:none }
-.far .shot { background-image:var(--tiny) }
-.far .clip:not(.dragging) { box-shadow:2px 5px 9px rgba(35,18,6,.34) }
+.clip .shot { height:155px;flex:none;border:1px solid rgba(80,55,25,.28);border-radius:2px;background-color:#e8dfca;background-repeat:no-repeat;background-image:var(--big);pointer-events:none }
 .shots .clip.words h3 { font-size:19px;line-height:1.25;-webkit-line-clamp:6;flex:none;padding-top:8px }
 .shots .clip.words p { display:-webkit-box;flex:1;font-size:12px;-webkit-line-clamp:4 }
 .shots .clip.words .why { font:italic 11px/1.3 Georgia,serif;color:#7d6a50;padding-left:2px }
@@ -106,11 +109,11 @@ button:active { transform:translateY(1px) }
     <div class="tools"><button type="button" id="mode" aria-pressed="false" title="Drag a box to select clippings, or click them one by one. Holding Shift does the same without this button.">Select</button><select id="by" aria-label="Sort coverage by"></select><input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="Filter by keyword" aria-label="Filter by keyword" title="Every word must match. Use a comma for either-or, quotes for a phrase, and a minus to exclude."><span id="hits" hidden></span><button type="button" id="pileup" title="Gather the matches into a pile" hidden>Pile up</button><button type="button" id="name" class="go" title="Gather these clippings into a pile you can use in the chat" hidden>Pile up</button><form id="namer" hidden><input id="pileName" maxlength="40" autocomplete="off" placeholder="Pile name" aria-label="Pile name"><button class="go">Save</button></form><button type="button" id="spread" title="Lay the selected clippings side by side" hidden>Spread out</button><button type="button" id="tidy">Tidy up</button><button type="button" id="back" title="Bring back the clippings you removed" hidden>Put back</button></div>
   </div>
   <div class="status" id="status"><span>Laying out the clippings…</span><div class="zoom"><button type="button" id="out" title="Zoom out">−</button><span id="pct">100%</span><button type="button" id="in" title="Zoom in">+</button><button type="button" id="reset" title="Fit to view">Fit</button></div></div>
-  <div class="viewport" id="wrap"><div class="box" id="box"></div><div class="world" id="world"><div class="desk" id="desk"><div class="desk-hint">drag the wood to pan · scroll to zoom · Shift-drag a box to select · lay one clipping on another to start a pile</div></div></div></div>
+  <div class="viewport" id="wrap"><div class="box" id="box"></div><div class="world" id="world"><div class="desk" id="desk"><div class="notes" id="notes"></div><div class="desk-hint">drag the wood to pan · scroll to zoom · Shift-drag a box to select · lay one clipping on another to start a pile</div></div></div></div>
 </div>
 <script type="application/json" id="data">__COVERAGE_DATA__</script>
 <script>
-const wrap=document.getElementById('wrap'), world=document.getElementById('world'), desk=document.getElementById('desk');
+const wrap=document.getElementById('wrap'), world=document.getElementById('world'), desk=document.getElementById('desk'), notes=document.getElementById('notes');
 const status=document.getElementById('status'), pct=document.getElementById('pct');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setStatus(t,c){status.firstElementChild.outerHTML='<span class="'+(c||'')+'">'+esc(t)+'</span>'}
@@ -142,20 +145,23 @@ let DW=2600, DH=1900;
 const minScale=()=>Math.min(.45,vw/(DW+40),vh/(DH+40));
 let tx=100, ty=40, scale=1, vw=wrap.clientWidth, vh=wrap.clientHeight, viewRaf=0, shownScale=0;
 let sized=null;
-new ResizeObserver(()=>{vw=wrap.clientWidth;vh=wrap.clientHeight;if(!(vw&&vh))return;if(sized)sized();if(desk.querySelector('.mat')){sizeWood();scale=Math.max(minScale(),scale);clampView();}}).observe(wrap);
-/* Far out, clippings use small pictures and light shadows: nobody can see the difference, and hundreds are on screen at once. */
-let far=null;
-function detail(){const f=far?scale<.42:scale<.36;if(f!==far){far=f;desk.classList.toggle('far',f);}}
+new ResizeObserver(()=>{vw=wrap.clientWidth;vh=wrap.clientHeight;if(!(vw&&vh))return;redraw();if(sized)sized();if(desk.querySelector('.mat')){sizeWood();scale=Math.max(minScale(),scale);clampView();}}).observe(wrap);
+/* Hundreds of live clippings are slow to redraw, so while the desk moves, and whenever it is far out, they are shown as ready-made pictures on one canvas. Close up and still, the real ones show. */
+const FAR=.42;let flat=false,restTimer=0,moving=false,stale=true;
+function setFlat(on){if(on===flat)return;flat=on;desk.classList.toggle('asflat',on);}
+function stir(){moving=true;clearTimeout(restTimer);restTimer=setTimeout(rest,200);}
+function rest(){if(pan||pinch){restTimer=setTimeout(rest,200);return;}moving=false;stale=true;redraw();}
 function applyView(){
-  viewRaf=0;detail();
+  viewRaf=0;
   world.style.transform='translate3d('+tx+'px,'+ty+'px,0) scale('+scale+')';
   if(scale!==shownScale){shownScale=scale;pct.textContent=Math.round(scale*100)+'%';sizeTags();sizeLabels();}
+  stale=true;drawFlat();
 }
 function clampView(){
   const w=DW*scale,h=DH*scale;
   tx=w<vw-120?(vw-w)/2:Math.min(60,Math.max(vw-w-60,tx));
   ty=h<vh-120?(vh-h)/2:Math.min(60,Math.max(vh-h-60,ty));
-  if(!viewRaf)viewRaf=requestAnimationFrame(applyView);
+  stir();if(!viewRaf)viewRaf=requestAnimationFrame(applyView);
 }
 function zoomAt(factor,cx,cy){
   const next=Math.max(minScale(),Math.min(1.6,scale*factor));
@@ -175,7 +181,7 @@ function fitContent(){
 let dragged=null;
 /* Plain translate on purpose: translate3d gives every clipping its own graphics layer for good, gigabytes on a big desk. Moving ones get theirs from .dragging and .glide. */
 const xf=(x,y,rot,lift)=>'translate('+x+'px,'+y+'px) rotate('+rot+'deg)'+(lift?' scale(1.025)':'');
-function setPos(el,x,y,rot){el.dataset.x=x;el.dataset.y=y;el.dataset.rot=rot;el.style.transform=xf(x,y,rot);}
+function setPos(el,x,y,rot){if(el.classList.contains('glide'))el.from={at:performance.now(),p:shownAt(el)};el.at=[x,y,rot,0];el.dataset.x=x;el.dataset.y=y;el.dataset.rot=rot;el.style.transform=xf(x,y,rot);}
 function sizeNote(el,w){el.dataset.w=w;el.style.setProperty('--nw',w+'px');}
 /* What this person did to the desk. It is laid out again from the same sort and pane size, so moved clippings still line up. */
 const KEY='coverage-desk-layout';
@@ -394,7 +400,7 @@ function startDrag(el,e){
     const before={back:places(notes),piles:pilesNow()};
     dragged=el;try{el.setPointerCapture(e.pointerId);}catch(err){}
     for(const g of group){g.n.classList.remove('enter','glide');g.n.classList.add('dragging');if(!g.n.classList.contains('tag'))g.n.style.zIndex=String(++topZ);}
-    const draw=()=>{raf=0;for(const g of group)g.n.style.transform=xf(g.x+dx,g.y+dy,g.rot,true);};
+    const draw=()=>{raf=0;for(const g of group){g.n.at=[g.x+dx,g.y+dy,g.rot,1];g.n.style.transform=xf(g.x+dx,g.y+dy,g.rot,true);}};
     draw();
     const move=ev=>{
       if(!moved&&Math.hypot(ev.clientX-sx,ev.clientY-sy)<4)return; /* a click with a slight tremble is still a click */
@@ -413,6 +419,151 @@ function startDrag(el,e){
       persist(...notes);showSel();if(hit)applyFind();
     };
     el.addEventListener('pointermove',move);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',up);
+}
+/* ---- The canvas: each clipping is painted once per size step into a shared sheet, then only moved about ---- */
+const flatEl=document.createElement('canvas');flatEl.className='flat';desk.append(flatEl);
+const fx=flatEl.getContext('2d'),EDGE=26,PAGE=1024,ROOM=24e6,STEPS=[.125,.177,.25,.354,.5,.707,1,1.414,2,2.828],stock=new Map();
+let pages=[],stamp=0,order=[],unsorted=true,flatRaf=0,lastAt=0,slow=0,coarse=1;
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const ease=t=>1-Math.pow(1-t,3);
+/* Where a clipping is right now, part-way through a glide included. */
+function shownAt(el){
+  const a=el.at||[0,0,0,0],f=el.from;if(!f)return a;
+  const t=calm.matches?1:(performance.now()-f.at)/300;if(t>=1){el.from=null;return a;}
+  const k=ease(t);return [f.p[0]+(a[0]-f.p[0])*k,f.p[1]+(a[1]-f.p[1])*k,f.p[2]+(a[2]-f.p[2])*k,a[3]];
+}
+function redraw(){if(!flatRaf)flatRaf=requestAnimationFrame(()=>{flatRaf=0;drawFlat();});}
+new MutationObserver(list=>{
+  for(const m of list){if(m.type==='childList'){if(m.target===notes)unsorted=true;}else if(m.target.parentNode===notes){const el=m.target,z=+el.style.zIndex||0;if(z!==el.z){el.z=z;unsorted=true;}}}
+  stale=true;redraw();
+}).observe(notes,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style']});
+/* A place on a sheet for one clipping at one size. When the sheets are full, sizes not in use go first. */
+function cellFor(step){
+  const w=Math.ceil((NW+EDGE*2)*STEPS[step]),h=Math.ceil((NH+EDGE*2)*STEPS[step]);
+  let p=pages.find(p=>p.step===step&&p.free.length);
+  if(!p){
+    while(pages.reduce((n,q)=>n+q.c.width*q.c.height,0)>ROOM){
+      let old=null;for(const q of pages)if(q.step!==1&&q.used<stamp&&(!old||q.used<old.used))old=q;
+      if(!old)return null;
+      for(const c of old.cells)if(c.el)c.el.cells.delete(old.step);
+      pages=pages.filter(q=>q!==old);old.c.width=0;
+    }
+    const across=Math.floor(PAGE/w),down=Math.min(Math.floor(PAGE/h),Math.ceil(covEls.length/across)),c=document.createElement('canvas');c.width=across*w;c.height=down*h;
+    p={c,g:c.getContext('2d'),step,used:stamp,cells:[],free:[]};
+    for(let i=across*down;i--;){const cell={p,x:i%across*w,y:Math.floor(i/across)*h,w,h,el:null};p.cells.push(cell);p.free.push(cell);}
+    pages.push(p);
+  }
+  return p.free.pop();
+}
+const FACE={from:['700 10px ui-monospace,SFMono-Regular,Menlo,monospace','#6d5638'],h:['700 13px Georgia,"Times New Roman",serif','#2b2116'],p:['12px Georgia,"Times New Roman",serif','#5a4b39'],why:['italic 11px Georgia,serif','#7d6a50'],foot:['600 10.5px -apple-system,sans-serif','#5d4c36']};
+function cut(g,t,w){if(g.measureText(t).width<=w)return t;let a=0,b=t.length;while(a<b){const m=(a+b+1)>>1;if(g.measureText(t.slice(0,m)+'…').width<=w)a=m;else b=m-1;}return t.slice(0,a).trimEnd()+'…';}
+function wrapped(g,t,w,most){
+  const out=[];let line='';const bits=t.match(/\s*[^\s-]*-+(?=\p{L})|\s*\S[^\s-]*(?:-+(?!\p{L})[^\s-]*)*/gu)||[];
+  for(let i=0;i<bits.length;i++){
+    const next=line+bits[i];
+    if(!line||g.measureText(next.trimEnd()).width<=w){line=line?next:next.trimStart();continue;}
+    if(out.length===most-1){out.push(cut(g,line+bits.slice(i,i+12).join(''),w));return out;}
+    out.push(line);line=bits[i].trimStart();
+  }
+  if(line)out.push(cut(g,line,w));return out;
+}
+/* Read once from the real clipping, so the picture of it matches. */
+function measure(el){
+  const g=fx,T=el.clientTop,at=q=>{const n=el.querySelector(q);return n&&n.offsetHeight?{x:n.offsetLeft,y:n.offsetTop+T,w:n.offsetWidth,h:n.offsetHeight,t:n.textContent}:null;},L=[];
+  const put=(b,face,lh,most,pad,right)=>{
+    if(!b||!b.t)return;g.font=face[0];
+    const lines=most===1?[right?b.t:cut(g,b.t,b.w+1)]:wrapped(g,b.t,b.w-2,most),m=g.measureText('Hg'),up=Math.round(m.fontBoundingBoxAscent),dn=Math.round(m.fontBoundingBoxDescent);
+    lines.forEach((t,i)=>L.push([face,t,b.x+(most===1?0:2),b.y+pad+i*lh+Math.floor((lh-up-dn)/2)+up]));
+  };
+  g.save();g.setTransform(1,0,0,1,0,0);
+  const words=el.classList.contains('words'),tint=el.classList.contains('neg')?'#97301e':el.classList.contains('pos')?'#2c6a33':'#5d4c36';
+  g.letterSpacing='0.2px';put(at('.from'),FACE.from,12,1,0);put(at('.when'),FACE.from,12,1,0,true);g.letterSpacing='0px';
+  put(at('h3'),words?['700 19px Georgia,"Times New Roman",serif',FACE.h[1]]:FACE.h,words?23.75:16.64,words?6:pics?3:4,words?8:0);
+  if(words){put(at('p'),FACE.p,17,4,0);put(at('.why'),FACE.why,14.3,2,0);}
+  el.querySelectorAll('.foot>*').forEach((n,i)=>{if(n.offsetHeight&&n.textContent)put({x:n.offsetLeft,y:n.offsetTop+T,w:n.offsetWidth,t:n.textContent},[FACE.foot[0],n.tagName==='A'?'#345c8a':i?FACE.foot[1]:tint],12.6,1,0,true);});
+  g.restore();el.face={L,shot:at('.shot'),tone:el.classList.contains('neg')?0:el.classList.contains('pos')?2:1};
+}
+const PAPER=[['#fff1ec','#f5d3c8','#b8432f'],['#fffdf4','#f3e7cb','#a08d68'],['#f4fbef','#d3e7c8','#3f8445']];
+function makeCell(el,step){
+  const c=cellFor(step);if(!c)return null;
+  if(!el.face)measure(el);
+  const k=STEPS[step],g=c.p.g,f=el.face,[hi,lo,top]=PAPER[f.tone];
+  c.el=el;g.save();g.beginPath();g.rect(c.x,c.y,c.w,c.h);g.clip();g.clearRect(c.x,c.y,c.w,c.h);
+  g.setTransform(k,0,0,k,c.x+EDGE*k,c.y+EDGE*k);
+  g.fillStyle=lo;
+  const shade=(x,y,b,a)=>{g.shadowColor='rgba(35,18,6,'+a+')';g.shadowOffsetX=x*k;g.shadowOffsetY=y*k;g.shadowBlur=b*k;g.fillRect(0,0,NW,NH);};
+  shade(5,10,18,.28);shade(1,3,4,.3);g.shadowColor='transparent';
+  /* 160 degrees, as CSS draws it */
+  const r=160*Math.PI/180,dx=Math.sin(r),dy=-Math.cos(r),len=(Math.abs(NW*dx)+Math.abs(NH*dy))/2,q=g.createLinearGradient(NW/2-dx*len,NH/2-dy*len,NW/2+dx*len,NH/2+dy*len);
+  q.addColorStop(0,hi);q.addColorStop(1,lo);g.fillStyle=q;g.fillRect(0,0,NW,NH);g.fillStyle=top;g.fillRect(0,0,NW,4);
+  c.soft=false;
+  if(f.shot){
+    const b=f.shot,n=el.pic,per=pics.across*pics.down,sh=Math.floor(n/per),m=n%per,big=k>.5?bigSheet(sh):null,src=big||pics.small[sh];
+    c.soft=k>.5&&!big;
+    g.fillStyle='#e8dfca';g.fillRect(b.x,b.y,b.w,b.h);
+    if(src){const w=src.width/pics.across,h=src.height/pics.down;g.imageSmoothingQuality='high';g.drawImage(src,m%pics.across*w,Math.floor(m/pics.across)*h,w,h,b.x+1,b.y+1,b.w-2,b.h-2);}
+    g.strokeStyle='rgba(80,55,25,.28)';g.lineWidth=1;g.strokeRect(b.x+.5,b.y+.5,b.w-1,b.h-1);
+  }
+  let was=null;for(const [face,t,x,y] of f.L){if(face!==was){g.font=face[0];g.fillStyle=face[1];g.letterSpacing=face===FACE.from?'0.2px':'0px';was=face;}g.fillText(t,x,y);}
+  g.restore();(el.cells||(el.cells=new Map())).set(step,c);return c;
+}
+/* Full-size pictures are unpacked in the background, a few sheets at a time; until one is ready the small copy stands in. */
+function bigSheet(i){
+  const h=stock.get(i);if(h){h.used=performance.now();return h.bmp;}
+  const e={bmp:null,used:performance.now()};stock.set(i,e);
+  createImageBitmap(pics.blobs[i]).then(b=>{
+    e.bmp=b;while(stock.size>8){let k=-1,t=Infinity;for(const [j,v] of stock)if(j!==i&&v.bmp&&v.used<t){t=v.used;k=j;}if(k<0)break;stock.get(k).bmp.close();stock.delete(k);}
+    if(!moving)redraw();
+  },()=>{e.bmp=pics.small[i];if(!moving)redraw();});
+  return null;
+}
+const stepFor=want=>{const i=STEPS.findIndex(k=>k>=want*.97);return i<0?STEPS.length-1:i;};
+const sheetOf=el=>Math.floor(el.pic/(pics.across*pics.down));
+function drawFlat(){
+  if(!covEls.length||!vw||!vh)return;
+  const now=performance.now(),entering=notes.querySelector('.enter');
+  setFlat(!entering&&(scale<FAR||moving));
+  /* On a computer that can't keep up, the picture is coarser while it moves and sharp again when it stops. */
+  const full=Math.min(2,window.devicePixelRatio||1),dpr=moving?Math.max(.7,full*coarse):full,W=Math.round(vw*dpr),H=Math.round(vh*dpr);
+  if(unsorted){order=covEls.filter(el=>el.isConnected);for(const el of order)if(el.z===undefined)el.z=+el.style.zIndex||0;order.sort((a,b)=>a.z-b.z);unsorted=false;}
+  stamp++;
+  const step=stepFor(scale*dpr),wide=flat?60:Math.max(vw,vh)*.4/scale+60,l=-tx/scale-wide-NW,t=-ty/scale-wide-NH,r=(vw-tx)/scale+wide,b=(vh-ty)/scale+wide,late=now+(moving?4:12),show=[];
+  let owed=0,made=0,going=false;
+  for(const el of order){
+    const a=el.from?shownAt(el):el.at;if(el.from)going=true;
+    if(!a||a[0]<l||a[0]>r||a[1]<t||a[1]>b)continue;
+    const have=el.cells;let c=have&&have.get(step);
+    /* While moving, a size near enough will do. */
+    if(!c&&moving&&have)for(const d of [1,-1,2,3,4])if((c=have.get(step+d)))break;
+    if(c&&c.soft&&!moving&&bigSheet(sheetOf(el))){c.el=null;c.p.free.push(c);have.delete(step);c=null;}
+    if(!c){
+      if(performance.now()<late||(flat&&!(have&&have.size))){c=makeCell(el,step);made++;}else owed++;
+      if(!c&&el.cells)for(let d=1;d<STEPS.length&&!c;d++)c=el.cells.get(step+d)||el.cells.get(step-d);
+    }
+    if(c){c.p.used=stamp;if(flat)show.push(el,a,c);}
+  }
+  /* At rest, finish making the sharp pictures first and then draw them all at once. */
+  if(flat&&(stale||going||moving||!owed)){
+    if(flatEl.width!==W||flatEl.height!==H){flatEl.width=W;flatEl.height=H;}
+    flatEl.style.width=vw+'px';flatEl.style.height=vh+'px';
+    flatEl.style.transform='matrix('+1/scale+',0,0,'+1/scale+','+-tx/scale+','+-ty/scale+')';
+    fx.setTransform(1,0,0,1,0,0);fx.clearRect(0,0,W,H);
+    const z=scale*dpr;
+    for(let i=0;i<show.length;i+=3){
+      const el=show[i],a=show[i+1],c=show[i+2],j=STEPS[c.p.step],n=a[3]?z*1.025:z,k=n/j,q=a[2]*Math.PI/180,cs=Math.cos(q),sn=Math.sin(q);
+      /* turns about the middle of its top edge, as the real one does */
+      const ox=(a[0]+NW/2)*z+tx*dpr,oy=(a[1]+12)*z+ty*dpr;
+      fx.globalAlpha=el.classList.contains('dim')?.14:1;
+      if(a[3]){fx.setTransform(cs*n,sn*n,-sn*n,cs*n,ox,oy);fx.shadowColor='rgba(35,18,6,.45)';fx.shadowOffsetX=14*n;fx.shadowOffsetY=24*n;fx.shadowBlur=36*n;fx.fillStyle='#e8dfca';fx.fillRect(-NW/2,-12,NW,NH);fx.shadowColor='transparent';}
+      fx.setTransform(cs*k,sn*k,-sn*k,cs*k,ox,oy);
+      fx.drawImage(c.p.c,c.x,c.y,c.w,c.h,(-NW/2-EDGE)*j,(-12-EDGE)*j,c.w,c.h);
+      if(el.classList.contains('picked')){const lw=scale<FAR?Math.max(3,2.4/scale):2,o=(scale<FAR?2:3)+lw/2;fx.setTransform(cs*n,sn*n,-sn*n,cs*n,ox,oy);fx.lineWidth=lw;fx.strokeStyle='#f3bd5a';fx.strokeRect(-NW/2-o,-12-o,NW+o*2,NH+o*2);}
+    }
+    fx.globalAlpha=1;stale=false;
+    if(moving&&!made){const gap=now-lastAt;if(gap<400){slow=Math.max(0,slow+(gap>70?3:gap>30?1:-1));if(slow>5&&coarse>.3){coarse*=.6;slow=0;}}}
+    lastAt=now;
+  }
+  if(going||owed||entering)redraw();
 }
 /* Wood: drag pans (Space-drag or middle-drag anywhere); Shift-drag draws a box, also from on top of a note. */
 let pan=null,box=null,space=false;
@@ -529,9 +680,10 @@ function makeClip(r,i){
   if(pics&&r.p!==undefined){
     /* Pictures are packed many to a sheet; show this one's square of it. */
     const per=pics.across*pics.down,k=r.p%per,d=el.querySelector('.shot').style;
-    const sh=Math.floor(r.p/per);d.setProperty('--big','url("'+pics.urls[sh]+'")');d.setProperty('--tiny','url("'+pics.tiny[sh]+'")');d.backgroundSize=pics.across*100+'% '+pics.down*100+'%';
+    const sh=Math.floor(r.p/per);d.setProperty('--big','url("'+pics.urls[sh]+'")');d.backgroundSize=pics.across*100+'% '+pics.down*100+'%';
     d.backgroundPosition=(pics.across>1?k%pics.across/(pics.across-1)*100:0)+'% '+(pics.down>1?Math.floor(k/pics.across)/(pics.down-1)*100:0)+'%';
   }
+  if(pics&&r.p!==undefined)el.pic=r.p;
   el.addEventListener('dragstart',e=>e.preventDefault());
   el.addEventListener('animationend',()=>el.classList.remove('enter'),{once:true});
   el.querySelector('.x').onclick=()=>{if(dragged===el)dragged=null;el.remove();out.add(r.id);if(sel.delete(el)){state.sel=state.sel.filter(id=>id!==r.id);showSel();}drawTags();if(hit)applyFind();tell();save();};
@@ -668,7 +820,7 @@ function arrange(by,fresh){
   }
   for(const el of els){const p=state.pos[el.dataset.key];if(p){setPos(el,p[0],p[1],p[2]);el.style.zIndex=String(p[3]);topZ=Math.max(topZ,p[3]);}}
   if(fresh_.length<=250)fresh_.forEach((el,k)=>{el.classList.add('enter');el.style.animationDelay=Math.min(600,k*12)+'ms';});
-  fresh_.forEach(el=>frag.append(el));desk.append(frag);
+  notes.append(...fresh_);desk.append(frag);
   drawTags();if(hit)applyFind();
   fitContent();sizeLabels();
   if(fresh)save();
@@ -685,7 +837,7 @@ document.getElementById('back').onclick=()=>{
   const els=covEls.filter(el=>out.has(el.dataset.key)),n=els.length,step=Math.min(22,260/n);
   const cx=(vw/2-tx)/scale-NW/2-(n-1)*step/2,cy=(vh/2-ty)/scale-NH/2-(n-1)*step/2,x=Math.max(0,Math.min(DW-NW-4-n*step,cx)),y=Math.max(0,Math.min(DH-NH-4-n*step,cy));
   out.clear();
-  els.forEach((el,i)=>{el.classList.remove('enter');setPos(el,x+i*step,y+i*step,((i*5)%5)-2);el.style.zIndex=String(++topZ);desk.append(el);});
+  els.forEach((el,i)=>{el.classList.remove('enter');setPos(el,x+i*step,y+i*step,((i*5)%5)-2);el.style.zIndex=String(++topZ);notes.append(el);});
   persist(...els);pick(els);tell();if(hit)applyFind();
 };
 bySel.onchange=()=>{arrange(bySel.value,true);bySel.blur();};
@@ -746,19 +898,18 @@ async function openRemote(){
     return snap.exists?snap.data():null;
   }catch(e){return null;}
 }
-/* Every sheet is decoded before anything is shown, so no picture arrives late. */
+/* Every sheet is decoded before anything is shown, so no picture arrives late. A half-size copy stays ready for the canvas. */
 async function openPics(){
   if(!pics)return;
-  pics.urls=[];pics.tiny=[];pics.kept=await Promise.all(pics.sheets.map(async(src,i)=>{
+  pics.urls=[];pics.small=[];pics.blobs=[];
+  await Promise.all(pics.sheets.map(async(src,i)=>{
     const raw=atob(src.slice(src.indexOf(',')+1)),b=new Uint8Array(raw.length);for(let k=0;k<raw.length;k++)b[k]=raw.charCodeAt(k);
-    const img=new Image();img.src=pics.urls[i]=URL.createObjectURL(new Blob([b],{type:'image/jpeg'}));
-    try{await img.decode();}catch(e){return img;}
-    /* A third-size copy for when the whole desk is in view: hundreds of full pictures at once can exhaust a graphics card. */
-    const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth/3);c.height=Math.round(img.naturalHeight/3);
-    const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
-    const small=await new Promise(r=>c.toBlob(r,'image/jpeg',.86));c.width=0;
-    pics.tiny[i]=small?URL.createObjectURL(small):pics.urls[i];const t=new Image();t.src=pics.tiny[i];try{await t.decode();}catch(e){}
-    return t;
+    const blob=pics.blobs[i]=new Blob([b],{type:'image/jpeg'});pics.urls[i]=URL.createObjectURL(blob);
+    try{
+      const img=await createImageBitmap(blob),c=document.createElement('canvas'),k=Math.min(1,110/(img.width/pics.across));
+      c.width=Math.round(img.width*k/pics.across)*pics.across;c.height=Math.round(img.height*k/pics.down)*pics.down;
+      const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);img.close();pics.small[i]=c;
+    }catch(e){}
   }));
   pics.sheets=null;
 }
