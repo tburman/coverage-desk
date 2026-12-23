@@ -58,11 +58,18 @@ Every clipping carries a picture of its article, so do this by default. Skip it 
 python3 scripts/capture_shots.py coverage.json -o shots
 ```
 
-It opens each link once in this workspace's own browser (it needs `playwright` with Chromium, and Pillow) and saves what it sees. Allow roughly 3 seconds an article, and tell the user before starting on a few hundred. It stops after 8 minutes by default, so give the command a 10-minute timeout. **Exit code 4** means there is more to do: run the same command again and it carries on. You can judge sentiment between runs.
+It opens each link in this workspace's own browser (it needs `playwright` with Chromium, and Pillow) and saves what it sees. Allow roughly 1 second an article, and tell the user before starting on a few hundred. It stops after 8 minutes by default, so give the command a 10-minute timeout. **Exit code 4** means there is more to do: run the same command again and it carries on, even after a crash. You can judge sentiment between runs.
 
-Instagram, Facebook, X, LinkedIn, Threads and TikTok links are not opened, because they show a login page instead of the post. File-transfer links are skipped too. Scanned print clippings on Google Drive and Impact are saved as the clipping itself, without the viewer around it.
+What the picture shows depends on the link:
 
-Some publishers refuse automated browsers, and links die or sit behind logins. After three refusals and no success, the script stops asking that site. Those articles become words-only clippings that say why. Report them plainly by site and count. Don't try to get past a refusal by disguising the browser, using a cache or mirror, or sending the link to a screenshot service: the publisher said no, and the links may be client work. `--retry` is for timeouts and network trouble.
+- **Articles:** the page, with the headline in view. Adverts and trackers aren't loaded, and a pop-up is closed with its own close button.
+- **Instagram, Facebook, X and LinkedIn posts:** the post as the network's own embed shows it, which is the version it offers for display on other sites. Private, deleted or non-embeddable posts have no picture.
+- **YouTube:** the video's thumbnail, not the page. Say so if it matters.
+- **Print clippings on Google Drive and Impact:** the scan itself, without the viewer around it.
+
+Profile pages, short links such as lnkd.in, Threads, TikTok and file-transfer links are not opened.
+
+Timeouts and "slow down" answers get one more try by themselves at the end. Some publishers refuse automated browsers, and links die or sit behind logins. After three refusals in a row and no success, the script stops asking that site. Those articles become words-only clippings that say why. Report them plainly by site and count. Don't try to get past a refusal by disguising the browser, using a cache or mirror, or sending the link to a screenshot service: the publisher said no, and the links may be client work. `--retry` tries the other failures again and leaves refusals alone.
 
 If almost nothing could be opened, the workspace's network access is probably restricted. Say so, and offer the desk without screenshots.
 
