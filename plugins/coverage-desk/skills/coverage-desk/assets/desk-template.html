@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coverage Desk</title>
+<meta name="claude:search" content="An interactive wooden tabletop of paper press clippings, one per article in a media coverage report. Sort them by sentiment, date, outlet, reach or other columns, drag them around, and box several into piles. Also: press clippings board, media monitoring desk, PR coverage dashboard.">
+<style>
+:root { color-scheme: dark; --ink:#2d2418 }
+* { box-sizing:border-box }
+html,body { margin:0;height:100%;overflow:hidden;background:#2b1a0f;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif }
+.app { display:flex;flex-direction:column;height:100% }
+.bar { display:flex;gap:10px;align-items:center;padding:9px 14px;background:linear-gradient(180deg,#3a2415,#26170d);border-bottom:1px solid #563821;box-shadow:0 2px 10px rgba(0,0,0,.45);flex-wrap:wrap;position:relative;z-index:5;transform:translateZ(0) }
+.brand { display:flex;align-items:center;gap:7px;color:#e9c98a;font-weight:800;letter-spacing:.12em;font-size:12px;white-space:nowrap;text-shadow:0 1px 0 #140b05 }
+.brand .pin { width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff9a76,#c0392b 65%,#6b1b13);box-shadow:0 1px 3px rgba(0,0,0,.6) }
+.tools { display:flex;gap:7px;flex:1;min-width:200px;flex-wrap:wrap;align-items:center }
+[hidden] { display:none !important }
+.bar input { min-width:0;background:#f8f0dd;color:var(--ink);color-scheme:light;border:1px solid #7a5a38;border-radius:5px;padding:7px 10px;font:14px Georgia,"Times New Roman",serif;outline:none;box-shadow:inset 0 2px 4px rgba(90,60,25,.15) }
+.bar input:focus { border-color:#e9c98a;box-shadow:0 0 0 2px rgba(233,201,138,.35) }
+#find { width:200px }
+#hits { color:#e9c98a;font-size:12px;white-space:nowrap }
+#namer { display:flex;gap:7px;margin:0 }
+#pileName { width:160px }
+button.go { background:linear-gradient(180deg,#d9a84e,#a87424);color:#2a1909;border-color:#e7c37a }
+.note.dim { opacity:.14 }
+.far .note.picked { outline-width:16px;outline-offset:2px }
+.viewport.selecting { cursor:crosshair }
+button[aria-pressed=true] { background:linear-gradient(180deg,#d9a84e,#a87424);color:#2a1909;border-color:#e7c37a }
+/* A pile's name tag: grab it to move or select the whole pile. It stays readable however far out you zoom. */
+.tag { position:absolute;top:0;left:0;width:0;height:0;touch-action:none }
+.tag .in { position:absolute;left:0;bottom:0;transform-origin:0 100%;display:flex;align-items:center;gap:7px;height:28px;padding:0 5px 0 10px;border-radius:3px;background:linear-gradient(180deg,#f8cd74,#e0a23c);color:#2a1909;font:700 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;white-space:nowrap;box-shadow:0 2px 5px rgba(25,12,4,.45);cursor:grab;user-select:none;-webkit-user-select:none }
+.tag .in b { overflow:hidden;text-overflow:ellipsis }
+.tag .in span { font-weight:600;opacity:.7 }
+.tag .in button { border:0;background:transparent;color:#5b3d10;font:16px/1 sans-serif;padding:3px 5px }
+button { border:1px solid #6a4a2c;border-radius:5px;padding:8px 12px;font:600 12px/1 -apple-system,sans-serif;cursor:pointer;background:linear-gradient(180deg,#6b4729,#4a2f19);color:#f2e2c4;white-space:nowrap;transition:transform .12s,filter .15s }
+button:hover { filter:brightness(1.15) }
+button:active { transform:translateY(1px) }
+.status { padding:5px 14px;font-size:11.5px;color:#e9c98a;background:#2b1a0f;border-bottom:1px solid #4a2e1a;min-height:27px;position:relative;z-index:5;transform:translateZ(0);display:flex;justify-content:space-between;align-items:center;gap:10px }
+.status .live { color:#a8e6a3;font-weight:600 }
+.status .err { color:#ffb3a7 }
+.zoom { display:flex;align-items:center;gap:6px;white-space:nowrap }
+.zoom button { padding:4px 8px;font-size:12px;line-height:1 }
+.zoom span { min-width:38px;text-align:center;color:#e9c98a;font:600 11px ui-monospace,Menlo,monospace }
+.viewport { flex:1;min-height:0;position:relative;overflow:hidden;background:#5c3a1f;cursor:grab;touch-action:none;contain:strict }
+.viewport.canbox,.viewport.canbox .note { cursor:crosshair }
+.viewport.panning { cursor:grabbing }
+.world { position:absolute;top:0;left:0;width:2600px;height:1900px;transform-origin:0 0;contain:layout style }
+/* No will-change here: it holds the whole desk in graphics memory at close-up sharpness, and the page flickers when that runs out. */
+.desk { position:absolute;inset:0 }
+.wood { position:absolute;top:0;left:0;width:2600px;height:1900px;pointer-events:none }
+.desk-hint { position:absolute;top:18px;left:62px;color:rgba(249,228,190,.55);font:italic 13px Georgia,serif;letter-spacing:.02em;pointer-events:none;user-select:none;text-shadow:0 1px 1px rgba(30,15,5,.5) }
+.note { position:absolute;top:0;left:0;width:var(--nw,272px);padding:17px 13px 12px;background:linear-gradient(160deg,#fffdf4,#f3e7cb);display:flex;flex-direction:column;gap:6px;
+  color:var(--ink);border-radius:2px;box-shadow:1px 3px 4px rgba(35,18,6,.30),5px 10px 18px rgba(35,18,6,.28);
+  transform-origin:50% 12px;will-change:transform;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none }
+.note::after { content:"";position:absolute;inset:0;z-index:-1;border-radius:2px;pointer-events:none;opacity:0;transition:opacity .12s;box-shadow:14px 24px 36px rgba(35,18,6,.45) }
+.note.dragging { cursor:grabbing }
+.note.dragging::after { opacity:1 }
+.note.picked { outline:2px solid #f3bd5a;outline-offset:3px }
+.note.glide { transition:transform .3s cubic-bezier(.2,.85,.25,1) }
+.box { position:absolute;top:0;left:0;border:1.5px solid #f3bd5a;background:rgba(243,189,90,.16);border-radius:3px;pointer-events:none;z-index:4;display:none }
+.note.enter { animation:drop .45s cubic-bezier(.22,.9,.28,1) both }
+@keyframes drop { from { opacity:0;translate:0 -40px } }
+.note .tape { position:absolute;top:-9px;left:50%;width:64px;height:19px;margin-left:-32px;transform:rotate(-2deg);
+  background:linear-gradient(180deg,rgba(245,232,196,.82),rgba(224,205,162,.72));
+  border-left:1px dashed rgba(150,125,80,.35);border-right:1px dashed rgba(150,125,80,.35);
+  box-shadow:0 1px 2px rgba(50,30,10,.2);pointer-events:none }
+.note .num { font:700 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;color:#9b6b43;padding-left:2px;display:flex;justify-content:space-between;pointer-events:none }
+.note h3 { margin:0;font:700 13.5px/1.25 Georgia,"Times New Roman",serif;color:#2b2116;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-left:2px;flex:none;pointer-events:none }
+.note p { margin:0;font:11.5px/1.42 Georgia,"Times New Roman",serif;color:#5a4b39;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;padding-left:2px;flex:none;pointer-events:none }
+.note a { display:block;margin-left:2px;font:10px/1.3 ui-monospace,Menlo,monospace;color:#345c8a;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative;pointer-events:auto }
+.note a:hover { text-decoration:underline }
+.note .x { position:absolute;top:6px;right:7px;width:18px;height:18px;border:0;border-radius:50%;background:transparent;color:#a08c72;font:16px/1 sans-serif;padding:0;cursor:pointer;opacity:0;transition:opacity .15s;pointer-events:auto }
+.note:hover .x { opacity:1 }
+.bar select { background:linear-gradient(180deg,#6b4729,#4a2f19);color:#f2e2c4;border:1px solid #6a4a2c;border-radius:5px;padding:7px 9px;font:600 12px/1 -apple-system,sans-serif;max-width:190px }
+.mat { position:absolute;border-radius:12px;background:rgba(28,14,5,.30);border:1px solid rgba(255,225,180,.16);pointer-events:none }
+.mat.neg { background:rgba(138,42,28,.42) }
+.mat.pos { background:rgba(46,96,48,.46) }
+.mat .lab { display:flex;align-items:flex-end;gap:.45em;height:var(--head);box-sizing:border-box;padding:0 18px calc(var(--head)*.17);color:#fff0d2;font-size:var(--lab);line-height:1.25;white-space:nowrap }
+.mat .lab b { overflow:hidden;text-overflow:ellipsis;font-weight:700 }
+.mat .lab span { opacity:.75;font-weight:600 }
+.clip { height:126px;padding:11px 12px 9px;gap:5px;border-top:4px solid #a08d68;will-change:auto }
+.clip.dragging,.clip.glide { will-change:transform }
+.clip.neg { background:linear-gradient(160deg,#fff1ec,#f5d3c8);border-top-color:#b8432f }
+.clip.pos { background:linear-gradient(160deg,#f4fbef,#d3e7c8);border-top-color:#3f8445 }
+.clip .num { gap:8px;letter-spacing:.02em;font-size:10px;line-height:1.2;color:#6d5638;padding-right:12px }
+.clip .from { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.clip .when { white-space:nowrap }
+.clip h3 { font-size:13px;line-height:1.28;-webkit-line-clamp:4;flex:1 }
+.clip p[hidden] { display:none }
+.clip .foot { display:flex;gap:8px;align-items:baseline;font:600 10.5px/1.2 -apple-system,sans-serif;color:#5d4c36;padding-left:2px }
+.clip.neg .tone { color:#97301e }
+.clip.pos .tone { color:#2c6a33 }
+.clip .foot a { margin-left:auto;font:600 10.5px/1.2 -apple-system,sans-serif }
+.clip .x { top:4px;right:3px }
+/* With screenshots a clipping is taller; one whose page couldn't be captured shows its words larger instead. */
+.shots .clip { height:274px }
+.shots .clip h3 { -webkit-line-clamp:3;flex:none }
+.shots .clip .foot { margin-top:auto }
+.clip .shot { height:155px;flex:none;border:1px solid rgba(80,55,25,.28);border-radius:2px;background-color:#e8dfca;background-repeat:no-repeat;background-image:var(--big),var(--tiny);pointer-events:none }
+.far .shot { background-image:var(--tiny) }
+.far .clip:not(.dragging) { box-shadow:2px 5px 9px rgba(35,18,6,.34) }
+.shots .clip.words h3 { font-size:19px;line-height:1.25;-webkit-line-clamp:6;flex:none;padding-top:8px }
+.shots .clip.words p { display:-webkit-box;flex:1;font-size:12px;-webkit-line-clamp:4 }
+.shots .clip.words .why { font:italic 11px/1.3 Georgia,serif;color:#7d6a50;padding-left:2px }
+@media (prefers-reduced-motion:reduce) { .note.enter { animation:none } .note.glide { transition:none } }
+</style></head><body>
+<div class="app">
+  <div class="bar"><div class="brand"><span class="pin"></span>COVERAGE DESK</div>
+    <div class="tools"><button type="button" id="mode" aria-pressed="false" title="Drag a box to select clippings, or click them one by one. Holding Shift does the same without this button.">Select</button><select id="by" aria-label="Sort coverage by"></select><input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="Filter by keyword" aria-label="Filter by keyword" title="Every word must match. Use a comma for either-or, quotes for a phrase, and a minus to exclude."><span id="hits" hidden></span><button type="button" id="pileup" title="Gather the matches into a pile" hidden>Pile up</button><button type="button" id="name" class="go" title="Gather these clippings into a pile you can use in the chat" hidden>Pile up</button><form id="namer" hidden><input id="pileName" maxlength="40" autocomplete="off" placeholder="Pile name" aria-label="Pile name"><button class="go">Save</button></form><button type="button" id="spread" title="Lay the selected clippings side by side" hidden>Spread out</button><button type="button" id="tidy">Tidy up</button><button type="button" id="back" title="Bring back the clippings you removed" hidden>Put back</button></div>
+  </div>
+  <div class="status" id="status"><span>Laying out the clippings…</span><div class="zoom"><button type="button" id="out" title="Zoom out">−</button><span id="pct">100%</span><button type="button" id="in" title="Zoom in">+</button><button type="button" id="reset" title="Fit to view">Fit</button></div></div>
+  <div class="viewport" id="wrap"><div class="box" id="box"></div><div class="world" id="world"><div class="desk" id="desk"><div class="desk-hint">drag the wood to pan · scroll to zoom · Shift-drag a box to select · lay one clipping on another to start a pile</div></div></div></div>
+</div>
+<script type="application/json" id="data">__COVERAGE_DATA__</script>
+<script>
+const wrap=document.getElementById('wrap'), world=document.getElementById('world'), desk=document.getElementById('desk');
+const status=document.getElementById('status'), pct=document.getElementById('pct');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function setStatus(t,c){status.firstElementChild.outerHTML='<span class="'+(c||'')+'">'+esc(t)+'</span>'}
+let topZ=10;
+
+/* Wood is baked once into a bitmap, so panning only moves a texture. */
+(function(){
+  const c=document.createElement('canvas');c.className='wood';c.width=2600;c.height=1900;
+  const g=c.getContext('2d');let s=7;const R=()=>(s=(s*16807)%2147483647)/2147483647;
+  for(let y=0;y<1900;y+=190){
+    g.fillStyle='hsl('+(25+R()*4)+' '+(44+R()*6)+'% '+(30+R()*6)+'%)';g.fillRect(0,y,2600,190);
+    for(let k=0;k<60;k++){
+      const y0=y+R()*190,a=2+R()*5,f=.002+R()*.004,p=R()*6;
+      g.strokeStyle=R()<.65?'rgba(45,22,8,'+(.05+R()*.14)+')':'rgba(255,215,160,'+(.03+R()*.06)+')';
+      g.lineWidth=.6+R()*2;g.beginPath();
+      for(let x=0;x<=2600;x+=40){const yy=Math.max(y+2,Math.min(y+188,y0+Math.sin(x*f+p)*a));x?g.lineTo(x,yy):g.moveTo(x,yy);}
+      g.stroke();
+    }
+    g.fillStyle='rgba(30,14,5,.55)';g.fillRect(0,y,2600,2);
+    g.fillStyle='rgba(255,220,170,.10)';g.fillRect(0,y+2,2600,1);
+    g.fillStyle='rgba(30,14,5,.45)';g.fillRect(300+R()*2000,y,2,190);
+  }
+  const v=g.createRadialGradient(1300,950,700,1300,950,1650);v.addColorStop(0,'rgba(30,15,5,0)');v.addColorStop(1,'rgba(30,15,5,.45)');
+  g.fillStyle=v;g.fillRect(0,0,2600,1900);desk.prepend(c);
+})();
+
+/* One transform write per frame, whatever the pointer rate. */
+let DW=2600, DH=1900;
+const minScale=()=>Math.min(.45,vw/(DW+40),vh/(DH+40));
+let tx=100, ty=40, scale=1, vw=wrap.clientWidth, vh=wrap.clientHeight, viewRaf=0, shownScale=0;
+let sized=null;
+new ResizeObserver(()=>{vw=wrap.clientWidth;vh=wrap.clientHeight;if(!(vw&&vh))return;if(sized)sized();if(desk.querySelector('.mat')){sizeWood();scale=Math.max(minScale(),scale);clampView();}}).observe(wrap);
+/* Far out, clippings use small pictures and light shadows: nobody can see the difference, and hundreds are on screen at once. */
+let far=null;
+function detail(){const f=far?scale<.42:scale<.36;if(f!==far){far=f;desk.classList.toggle('far',f);}}
+function applyView(){
+  viewRaf=0;detail();
+  world.style.transform='translate3d('+tx+'px,'+ty+'px,0) scale('+scale+')';
+  if(scale!==shownScale){shownScale=scale;pct.textContent=Math.round(scale*100)+'%';sizeTags();sizeLabels();}
+}
+function clampView(){
+  const w=DW*scale,h=DH*scale;
+  tx=w<vw-120?(vw-w)/2:Math.min(60,Math.max(vw-w-60,tx));
+  ty=h<vh-120?(vh-h)/2:Math.min(60,Math.max(vh-h-60,ty));
+  if(!viewRaf)viewRaf=requestAnimationFrame(applyView);
+}
+function zoomAt(factor,cx,cy){
+  const next=Math.max(minScale(),Math.min(1.6,scale*factor));
+  tx=cx-(cx-tx)/scale*next;ty=cy-(cy-ty)/scale*next;scale=next;clampView();
+}
+function fitView(){scale=1;tx=20;ty=20;clampView();}
+/* Show everything on the desk. */
+function fitContent(){
+  const b=[...desk.querySelectorAll('.mat')].map(m=>[m.offsetLeft,m.offsetTop,m.offsetWidth,m.offsetHeight]);
+  for(const n of desk.querySelectorAll('.note'))b.push([+n.dataset.x,+n.dataset.y,n.offsetWidth,n.offsetHeight]);
+  if(!b.length){fitView();return;}
+  const l=Math.min(...b.map(r=>r[0])),t=Math.min(...b.map(r=>r[1])),W=Math.max(...b.map(r=>r[0]+r[2]))-l,H=Math.max(...b.map(r=>r[1]+r[3]))-t;
+  scale=Math.max(minScale(),Math.min(1,vw/(W+50),vh/(H+50)));
+  tx=(vw-W*scale)/2-l*scale;ty=(vh-H*scale)/2-t*scale;clampView();
+}
+
+let dragged=null;
+/* Plain translate on purpose: translate3d gives every clipping its own graphics layer for good, gigabytes on a big desk. Moving ones get theirs from .dragging and .glide. */
+const xf=(x,y,rot,lift)=>'translate('+x+'px,'+y+'px) rotate('+rot+'deg)'+(lift?' scale(1.025)':'');
+function setPos(el,x,y,rot){el.dataset.x=x;el.dataset.y=y;el.dataset.rot=rot;el.style.transform=xf(x,y,rot);}
+function sizeNote(el,w){el.dataset.w=w;el.style.setProperty('--nw',w+'px');}
+/* What this person did to the desk. It is laid out again from the same sort and pane size, so moved clippings still line up. */
+const KEY='coverage-desk-layout';
+const state={by:'sentiment',pane:null,gone:[],pos:{},piles:[],tray:[],sel:[]},out=new Set();
+let touched=false,remote=null,localTimer=0,remoteTimer=0,writing=false,dirty=false;
+const pack=()=>({v:1,lay:2,at:Date.now(),size:NH,by:state.by,pane:state.pane,gone:state.gone,out:[...out],pos:state.pos,tray:state.tray,sel:state.sel,piles:state.piles.map(p=>({name:p.name,ids:p.ids,...(p.auto?{auto:true}:{})}))});
+function save(){
+  touched=true;clearTimeout(localTimer);clearTimeout(remoteTimer);
+  localTimer=setTimeout(saveLocal,250);dirty=true;remoteTimer=setTimeout(saveRemote,900);
+}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(pack()));}catch(e){}}
+/* One write at a time; a change made meanwhile goes in the next one. */
+async function saveRemote(){
+  if(!remote||writing||!dirty)return;
+  writing=true;dirty=false;
+  try{await remote.set(pack());}catch(e){if(e&&e.code==='unavailable'&&!dirty){dirty=true;setTimeout(saveRemote,4000+Math.random()*3000);}}
+  writing=false;if(dirty){clearTimeout(remoteTimer);remoteTimer=setTimeout(saveRemote,900);}
+}
+addEventListener('pagehide',()=>{if(touched)saveLocal();});
+function persist(...els){
+  for(const el of els)state.pos[el.dataset.key]=[+(+el.dataset.x).toFixed(1),+(+el.dataset.y).toFixed(1),+el.dataset.rot||0,parseInt(el.style.zIndex,10)||10];
+  drawTags();save();
+}
+/* The selection: notes that move together. */
+const sel=new Set();let undo=null,quiet=false,selecting=false;
+const $=id=>document.getElementById(id);
+function showSel(){
+  const n=sel.size,b=$('spread'),whole=selPile();
+  b.hidden=n<2;b.textContent='Spread out '+n;
+  $('namer').hidden=true;$('name').hidden=n<2&&!whole;$('name').textContent=whole?'Rename pile':'Pile up · '+n;
+}
+function pick(els){
+  for(const el of sel)if(!els.includes(el))el.classList.remove('picked');
+  sel.clear();for(const el of els){sel.add(el);el.classList.add('picked');}
+  undo=null;showSel();
+  const ids=[...sel].map(el=>el.dataset.key);
+  if(!quiet&&ids.join()!==state.sel.join()){state.sel=ids;save();}
+}
+function glide(els){
+  for(const el of els){el.classList.remove('enter');el.classList.add('glide');clearTimeout(el.glideTimer);el.glideTimer=setTimeout(()=>el.classList.remove('glide'),340);}
+}
+const byZ=els=>[...els].sort((a,b)=>(+a.style.zIndex||0)-(+b.style.zIndex||0));
+/* Slide the selection into one loose pile around its middle; Escape puts it back. */
+const places=els=>els.map(el=>[el,+el.dataset.x,+el.dataset.y,+el.dataset.rot||0]);
+const pilesNow=()=>state.piles.map(p=>({...p,ids:[...p.ids]}));
+function goBack(){
+  const back=undo.back.filter(b=>b[0].isConnected);state.piles=undo.piles;
+  glide(back.map(b=>b[0]));back.forEach(b=>setPos(...b));persist(...back.map(b=>b[0]));if(hit)applyFind();
+}
+function bunch(was){
+  const els=byZ(sel),n=els.length;if(n<2)return;
+  const back=places(els);
+  const sx=Math.min(22,260/n),sy=Math.min(24,280/n),W=Math.max(...els.map(e=>e.offsetWidth))+(n-1)*sx,H=Math.max(...els.map(e=>e.offsetHeight))+(n-1)*sy;
+  const cx=back.reduce((s,b)=>s+b[1]+b[0].offsetWidth/2,0)/n,cy=back.reduce((s,b)=>s+b[2]+b[0].offsetHeight/2,0)/n;
+  const x=Math.max(0,Math.min(DW-W,cx-W/2)),y=Math.max(0,Math.min(DH-H,cy-H/2));
+  glide(els);
+  els.forEach((el,i)=>{setPos(el,x+i*sx,y+i*sy,((i*5)%5)-2+(i%3)-1);el.style.zIndex=String(++topZ);});
+  undo=was||{back,piles:pilesNow()};persist(...els);
+}
+function spread(){
+  const els=byZ(sel),n=els.length;if(n<2)return;
+  const cw=Math.max(...els.map(e=>e.offsetWidth))+16,ch=Math.max(...els.map(e=>e.offsetHeight))+18,cols=Math.min(n,Math.floor((DW-40)/cw),Math.max(2,Math.ceil(Math.sqrt(n*1.5*ch/cw)))),rows=Math.ceil(n/cols),W=cols*cw,H=rows*ch;
+  const cx=els.reduce((s,e)=>s+ +e.dataset.x+e.offsetWidth/2,0)/n,cy=els.reduce((s,e)=>s+ +e.dataset.y+e.offsetHeight/2,0)/n;
+  const x=Math.max(20,Math.min(DW-W,cx-W/2)),y=Math.max(20,Math.min(DH-H,cy-H/2));
+  glide(els);
+  els.forEach((el,i)=>setPos(el,x+(i%cols)*cw,Math.max(0,Math.min(DH-el.offsetHeight,y+Math.floor(i/cols)*ch)),((i*5)%7)-3));
+  const p=selPile();if(p&&p.auto)state.piles=state.piles.filter(q=>q!==p); /* no longer on top of each other */
+  persist(...els);pick([]);
+}
+/* Hand the keyboard back to the desk, so Escape and Space work after using a button. */
+function letGo(){try{window.focus();if(document.activeElement&&document.activeElement!==document.body)document.activeElement.blur();}catch(e){}}
+/* ---- Named piles: clippings kept together under a tag. The chat can read them by name. ---- */
+const tags=new Map(),clip=new Map();
+const members=p=>p.ids.filter(id=>!out.has(id)).map(id=>clip.get(id)).filter(Boolean);
+const pileOf=id=>state.piles.find(p=>p.ids.includes(id));
+/* The pile that is exactly what's selected, if any. */
+function selPile(){
+  if(!sel.size)return null;
+  const p=pileOf([...sel][0].dataset.key),m=p&&members(p);
+  return m&&m.length===sel.size&&m.every(el=>sel.has(el))?p:null;
+}
+const tagScale=()=>Math.max(.8,Math.min(4,1/scale));
+function sizeTags(){for(const t of tags.values()){const k=tagScale();t.firstChild.style.transform='scale('+k+')';t.firstChild.style.maxWidth=Math.max(90,(t.wide+50)/k)+'px';}}
+function drawTags(){
+  for(const [p,t] of tags)if(!state.piles.includes(p)||!members(p).length){t.remove();tags.delete(p);}
+  for(const p of state.piles){
+    const m=members(p);if(!m.length)continue;
+    let t=tags.get(p);
+    if(!t){
+      t=document.createElement('div');t.className='tag';t.style.zIndex='1000000';
+      t.innerHTML='<div class="in" title="Drag to move the pile, double-click to rename it"><b></b><span></span><button type="button" title="No longer a pile; the clippings stay where they are">×</button></div>';
+      t.querySelector('button').onclick=()=>{state.piles=state.piles.filter(q=>q!==p);drawTags();showSel();save();flash('“'+p.name+'” is no longer a pile. Its clippings are still here.');};
+      t.addEventListener('pointerdown',e=>{if(e.target.closest('button')){e.stopPropagation();return;}if(e.shiftKey||space)return;pick(members(p));startDrag(t,e);});
+      t.addEventListener('dblclick',e=>{if(e.target.closest('button'))return;pick(members(p));rename();});
+      tags.set(p,t);desk.append(t);
+    }
+    t.querySelector('b').textContent=p.name;t.querySelector('span').textContent=m.length;
+    const xs=m.map(el=>+el.dataset.x),x=Math.min(...xs);t.wide=Math.max(...xs)-x+NW;
+    setPos(t,x,Math.max(0,Math.min(...m.map(el=>+el.dataset.y))-7),0);
+  }
+  sizeTags();
+}
+let flashTimer=0;
+function flash(msg){clearTimeout(flashTimer);setStatus(msg,'live');flashTimer=setTimeout(tell,6000);}
+/* Put clippings in one pile, and so out of any other. A pile the desk named itself goes when only one clipping is left. */
+function put(to,ids){
+  const s=new Set(ids);
+  for(const p of state.piles)if(p!==to)p.ids=p.ids.filter(id=>!s.has(id));
+  if(to){if(!state.piles.includes(to))state.piles.push(to);to.ids=[...to.ids.filter(id=>!s.has(id)),...ids];}
+  state.piles=state.piles.filter(p=>p===to||p.ids.length>(p.auto?1:0));
+}
+function freeName(want){
+  const used=new Set(state.piles.map(p=>p.name.toLowerCase()));
+  if(want&&!used.has(want.toLowerCase()))return want;
+  let n=1;while(used.has('pile '+n))n++;return 'Pile '+n;
+}
+/* How much of one clipping another covers. Laid on top means about a third or more. */
+const covers=(a,b)=>{const w=NW-Math.abs(a.dataset.x-b.dataset.x),h=NH-Math.abs(a.dataset.y-b.dataset.y);return w>0&&h>0?w*h/(NW*NH):0;};
+const LAID=.3,topmost=els=>els.reduce((t,n)=>!t||+n.style.zIndex>=+t.style.zIndex?n:t,null);
+/* After a drop. On top of something: they become a pile, or join the one there. One clipping dragged clear of its pile leaves it. */
+function dropped(notes,byTag,before){
+  const inIt=new Set(notes),rest=covEls.filter(n=>n.isConnected&&!inIt.has(n)),one=notes.length===1&&!byTag,ids=notes.map(n=>n.dataset.key);
+  const mine=pileOf(ids[0]),moved=mine&&!one&&members(mine).length===notes.length&&notes.every(n=>pileOf(n.dataset.key)===mine)?mine:null;
+  let left=null;
+  if(one&&mine){
+    const o=members(mine).filter(n=>n!==notes[0]),loose=o.length>1&&!o.some((a,i)=>o.some((b,k)=>k>i&&covers(a,b)>0));
+    /* A pile that has been spread out keeps anything dropped near it. */
+    if(!o.length||(loose?o.some(n=>Math.abs(n.dataset.x-notes[0].dataset.x)<NW+40&&Math.abs(n.dataset.y-notes[0].dataset.y)<NH+40):o.some(n=>covers(n,notes[0])>.05)))return false;
+    left=mine;put(null,ids);
+  }
+  const under=rest.filter(n=>notes.some(m=>covers(m,n)>=LAID));
+  const target=topmost(under);
+  if(!target){if(left)flash('Taken out of “'+left.name+'”');return !!left;}
+  const there=pileOf(target.dataset.key);
+  if(there&&moved&&!there.auto&&!moved.auto){flash('“'+moved.name+'” and “'+there.name+'” both have names, so they stay separate. Give one the other’s name to merge them.');return false;}
+  let to=there||moved,add=ids;
+  if(there&&moved&&there.auto&&!moved.auto){to=moved;add=[...there.ids];}
+  const fresh=!to;
+  if(fresh){to={name:freeName(),ids:[],auto:true};add=[target.dataset.key,...ids];}
+  else if(!there)add=[target.dataset.key];
+  /* A selection takes every loose clipping it lands on; a single one or a pile, only the topmost. */
+  if(!one&&!byTag&&!moved)add=[...new Set([...under.filter(n=>!pileOf(n.dataset.key)).map(n=>n.dataset.key),...add])];
+  const known=new Set(before.back.map(b=>b[0]));before.back.push(...places([target,...under,...(there?members(there):[])].filter((n,i,a)=>!known.has(n)&&a.indexOf(n)===i)));
+  put(to,add);
+  if(!one){pick(members(to));bunch(before);}
+  const n=members(to).length;
+  flash(fresh?'Made “'+to.name+'” · '+n+' clippings. Double-click its tag to name it, or press Esc to undo.':'Added to “'+to.name+'” · '+n+' clippings');
+  return true;
+}
+/* Gather the selection into a new pile, and offer to name it. */
+function gather(name){
+  if(sel.size<2)return;
+  const els=[...sel],was={back:places(els),piles:pilesNow()},p={name:freeName(name),ids:[],auto:true};
+  if(name&&p.name===name)delete p.auto;
+  put(p,els.map(el=>el.dataset.key));bunch(was);drawTags();rename();
+}
+function rename(){
+  const p=selPile();if(!p)return;
+  $('name').hidden=true;$('namer').hidden=false;$('pileName').value=p.name;$('pileName').focus();$('pileName').select();
+}
+$('name').onclick=()=>selPile()?rename():gather();
+$('pileName').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();showSel();letGo();}};
+$('namer').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('pileName').value.replace(/\s+/g,' ').trim();if(!name||!sel.size)return;
+  const whole=selPile();if(!whole)return;
+  /* The name of another pile: the two become one. */
+  const same=state.piles.find(p=>p!==whole&&p.name.toLowerCase()===name.toLowerCase());
+  if(same){
+    const was={back:places(members(same).concat(members(whole))),piles:pilesNow()};
+    put(same,[...whole.ids]);pick(members(same));bunch(was);
+  }else{whole.name=name;delete whole.auto;undo=null;}
+  const n=members(same||whole).length;
+  drawTags();showSel();save();letGo();
+  flash('Saved “'+(same||whole).name+'” · '+n+(n===1?' clipping':' clippings')+(remote?'. In the chat, ask for anything using that pile by name.':'. Only this browser remembers it: this copy of the desk isn’t connected to the chat.'));
+};
+/* ---- Keyword filter: matches stay bright, the rest fade, so the proportion stays visible ---- */
+const find=$('find');let hit=null,findTimer=0;
+const plain=t=>t.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+/* Short words match whole, so AI doesn't find airline; longer ones match from the start of a word. */
+function wordRe(w){return new RegExp('(^|[^\\p{L}\\p{N}])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+(w.length<4||w.includes(' ')?'(?![\\p{L}\\p{N}])':''),'u');}
+function parseFind(q){
+  return (q.match(/(?:"[^"]*"?|[^",])+/g)||[]).map(part=>[...part.matchAll(/(-?)(?:"([^"]*)"?|([^\s"]+))/g)].map(m=>({no:!!m[1],w:plain(m[2]===undefined?m[3]:m[2]).trim()})).filter(t=>t.w&&t.w!=='-').map(t=>({no:t.no,re:wordRe(t.w)}))).filter(p=>p.length);
+}
+function applyFind(){
+  const any=parseFind(find.value);
+  hit=any.length?new Set():null;
+  covEls.forEach((el,i)=>{
+    const r=cov.rows[i],on=!hit||any.some(all=>all.every(t=>t.re.test(r.f||(r.f=plain([r.t,r.o,r.x,...(r.c||[])].filter(Boolean).join(' \n '))))!==t.no));
+    if(hit&&on&&!out.has(r.id))hit.add(el);
+    el.classList.toggle('dim',!on);
+  });
+  const loose=hit?[...hit].filter(el=>!pileOf(el.dataset.key)):[];
+  $('hits').hidden=!hit;if(hit)$('hits').textContent=hit.size+' of '+(cov.rows.length-out.size);
+  $('pileup').hidden=loose.length<2;$('pileup').textContent='Pile up '+loose.length+' matches';
+}
+find.oninput=()=>{clearTimeout(findTimer);findTimer=setTimeout(applyFind,90);};
+find.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();find.value='';applyFind();letGo();}};
+$('pileup').onclick=()=>{
+  const all=[...hit],els=all.filter(el=>!pileOf(el.dataset.key));
+  pick(els);gather(find.value.replace(/\s+/g,' ').trim().slice(0,40));
+  if(els.length<all.length)flash('Piled up '+els.length+'. '+(all.length-els.length)+' more are already in piles.');
+};
+function attachDrag(el){el.addEventListener('pointerdown',e=>startDrag(el,e));}
+function startDrag(el,e){
+    if((dragged&&dragged.isConnected)||e.button!==0||space||e.shiftKey||e.target.closest('a,.x'))return;
+    e.preventDefault();e.stopPropagation();letGo();
+    const byTag=el.classList.contains('tag');
+    const mineOnly=!byTag&&!sel.has(el);if(mineOnly&&!selecting)pick([]);
+    const notes=byTag||sel.has(el)?byZ(sel):[el],inIt=new Set(notes);
+    const riding=[...tags].filter(([p])=>members(p).every(n=>inIt.has(n))).map(([,t])=>t);
+    const group=[...notes,...riding].filter(n=>n.isConnected).map(n=>({n,x:+n.dataset.x,y:+n.dataset.y,rot:+n.dataset.rot||0,mx:DW-n.offsetWidth,my:DH-n.offsetHeight}));
+    const x0=Math.max(...group.map(g=>-g.x)),x1=Math.min(...group.map(g=>g.mx-g.x)),y0=Math.max(...group.map(g=>-g.y)),y1=Math.min(...group.map(g=>g.my-g.y));
+    const sx=e.clientX,sy=e.clientY,inv=1/scale;
+    let dx=0,dy=0,raf=0,moved=false;
+    const before={back:places(notes),piles:pilesNow()};
+    dragged=el;try{el.setPointerCapture(e.pointerId);}catch(err){}
+    for(const g of group){g.n.classList.remove('enter','glide');g.n.classList.add('dragging');if(!g.n.classList.contains('tag'))g.n.style.zIndex=String(++topZ);}
+    const draw=()=>{raf=0;for(const g of group)g.n.style.transform=xf(g.x+dx,g.y+dy,g.rot,true);};
+    draw();
+    const move=ev=>{
+      if(!moved&&Math.hypot(ev.clientX-sx,ev.clientY-sy)<4)return; /* a click with a slight tremble is still a click */
+      dx=Math.max(x0,Math.min(x1,(ev.clientX-sx)*inv));
+      dy=Math.max(y0,Math.min(y1,(ev.clientY-sy)*inv));
+      moved=true;if(!raf)raf=requestAnimationFrame(draw);
+    };
+    const up=()=>{
+      if(raf)cancelAnimationFrame(raf);
+      el.removeEventListener('pointermove',move);el.removeEventListener('pointerup',up);el.removeEventListener('pointercancel',up);el.removeEventListener('lostpointercapture',up);
+      for(const g of group){g.n.classList.remove('dragging');setPos(g.n,g.x+dx,g.y+dy,g.rot);}
+      dragged=null;
+      if(!moved){if(selecting&&!byTag){const s=new Set(sel);if(!s.delete(el))s.add(el);pick([...s]);}return;}
+      if(mineOnly)pick([]);
+      undo=null;if(dropped(notes,byTag,before))undo=before;
+      persist(...notes);showSel();if(hit)applyFind();
+    };
+    el.addEventListener('pointermove',move);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('lostpointercapture',up);
+}
+/* Wood: drag pans (Space-drag or middle-drag anywhere); Shift-drag draws a box, also from on top of a note. */
+let pan=null,box=null,space=false;
+const boxEl=document.getElementById('box');
+wrap.addEventListener('pointerdown',e=>{
+  if(pan||box)return;
+  if(e.target.closest('a,.x'))return;
+  const boxing=e.button===0&&!space&&(e.shiftKey||(selecting&&!e.target.closest('.note'))),panning=e.button===1||(e.button===0&&!boxing&&(space||!e.target.closest('.note')));
+  if(!panning&&!boxing)return;
+  e.preventDefault();letGo();
+  try{wrap.setPointerCapture(e.pointerId);}catch(err){}
+  if(panning){pan={x:e.clientX,y:e.clientY,tx,ty};wrap.classList.add('panning');return;}
+  const r=wrap.getBoundingClientRect();
+  /* Shift adds to what's selected; without it, a new box starts afresh. */
+  const from=e.target.closest('.note');if(!e.shiftKey)pick([]);
+  const was=[...sel],had=new Set(was);
+  box={was,from,l:r.left,t:r.top,x:e.clientX-r.left,y:e.clientY-r.top,cx:e.clientX-r.left,cy:e.clientY-r.top,raf:0,
+    notes:[...desk.querySelectorAll('.note')].filter(n=>!had.has(n)&&(!hit||hit.has(n))).map(n=>({n,x:+n.dataset.x,y:+n.dataset.y,w:n.offsetWidth,h:n.offsetHeight}))};
+});
+function drawBox(){
+  if(!box)return;box.raf=0;
+  const x=Math.min(box.x,box.cx),y=Math.min(box.y,box.cy),bw=Math.abs(box.cx-box.x),bh=Math.abs(box.cy-box.y);
+  boxEl.style.cssText='display:block;transform:translate3d('+x+'px,'+y+'px,0);width:'+bw+'px;height:'+bh+'px';
+  const l=(x-tx)/scale,t=(y-ty)/scale,r=l+bw/scale,b=t+bh/scale;
+  for(const o of box.notes){
+    const on=o.x<r&&o.x+o.w>l&&o.y<b&&o.y+o.h>t;
+    if(on!==!!o.on){o.on=on;o.n.classList.toggle('picked',on);}
+  }
+}
+wrap.addEventListener('pointermove',e=>{
+  if(pan){if(Math.hypot(e.clientX-pan.x,e.clientY-pan.y)>4)pan.moved=true;tx=pan.tx+(e.clientX-pan.x);ty=pan.ty+(e.clientY-pan.y);clampView();}
+  else if(box){box.cx=e.clientX-box.l;box.cy=e.clientY-box.t;if(!box.raf)box.raf=requestAnimationFrame(drawBox);}
+});
+function endBox(keep){
+  if(!box)return;
+  if(box.raf)cancelAnimationFrame(box.raf);
+  drawBox();const b=box;box=null;boxEl.style.display='none';
+  const drew=Math.hypot(b.cx-b.x,b.cy-b.y)>5,caught=b.notes.filter(o=>o.on&&o.n.isConnected).map(o=>o.n);
+  b.notes.forEach(o=>o.n.classList.remove('picked'));
+  if(keep&&!drew&&b.from&&b.from.isConnected){ /* Shift-click adds or removes one */
+    const s=new Set(b.was);if(!s.delete(b.from))s.add(b.from);pick([...s]);return;
+  }
+  if(!keep||!drew){if(keep&&!b.from)pick([]);return;}
+  /* A pile is taken whole or not at all: whole when the box holds all of it, or nothing but part of it. */
+  const got=new Set(caught),loose=caught.filter(n=>!pileOf(n.dataset.key)),touched=[...new Set(caught.map(n=>pileOf(n.dataset.key)))].filter(Boolean);
+  const whole=touched.filter(p=>members(p).every(n=>got.has(n))||(!loose.length&&touched.length===1));
+  pick([...new Set([...b.was,...loose,...whole.flatMap(members)])]);
+}
+const endWood=keep=>{if(pan){if(keep&&!pan.moved)pick([]);pan=null;wrap.classList.remove('panning');}endBox(keep);};
+wrap.addEventListener('pointerup',()=>endWood(true));
+wrap.addEventListener('pointercancel',()=>endWood(false));
+addEventListener('keydown',e=>{
+  if(e.target.closest&&e.target.closest('input,button,select,a'))return;
+  if(e.code==='Space'){e.preventDefault();space=true;wrap.classList.add('canpan');}
+  if(e.key==='Shift')wrap.classList.add('canbox');
+  if(e.key==='Escape'){
+    if(box){endBox(false);return;}
+    if(undo)goBack();else if(selecting&&!sel.size)setMode(false);
+    pick([]);
+  }
+});
+function setMode(on){selecting=on;$('mode').setAttribute('aria-pressed',on);wrap.classList.toggle('selecting',on);}
+$('mode').onclick=()=>{setMode(!selecting);letGo();};
+const spaceOff=()=>{space=false;wrap.classList.remove('canpan','canbox');};
+addEventListener('keyup',e=>{if(e.code==='Space')spaceOff();if(e.key==='Shift')wrap.classList.remove('canbox');});addEventListener('blur',spaceOff);
+/* Scroll or pinch zooms at the pointer; Shift-scroll pans. */
+let pinch=null;
+wrap.addEventListener('wheel',e=>{
+  e.preventDefault();if(box||(dragged&&dragged.isConnected)||pinch)return;
+  const k=e.deltaMode===1?16:1;
+  if(!e.shiftKey){const r=wrap.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*k*(e.ctrlKey?0.01:0.0015)),e.clientX-r.left,e.clientY-r.top);}
+  else{tx-=e.deltaX*k;ty-=e.deltaY*k;clampView();}
+},{passive:false});
+wrap.addEventListener('gesturestart',e=>{e.preventDefault();pinch={s:scale};});
+wrap.addEventListener('gesturechange',e=>{
+  e.preventDefault();if(!pinch||box||(dragged&&dragged.isConnected))return;
+  const r=wrap.getBoundingClientRect();zoomAt(pinch.s*e.scale/scale,e.clientX-r.left,e.clientY-r.top);
+});
+wrap.addEventListener('gestureend',e=>{e.preventDefault();pinch=null;});
+document.getElementById('spread').onclick=spread;
+document.getElementById('in').onclick=()=>zoomAt(1.2,vw/2,vh/2);
+document.getElementById('out').onclick=()=>zoomAt(1/1.2,vw/2,vh/2);
+document.getElementById('reset').onclick=fitContent;
+document.getElementById('tidy').onclick=()=>arrange(covBy,true);
+/* ---- Media coverage: lay it out on the desk ---- */
+const SENTS={neg:'Negative',neu:'Neutral',pos:'Positive'},PAD=16,GAP=34;
+/* Room above each mat for its label. It grows on big desks, so the label is still readable with everything in view. */
+let HEAD=58;
+const LABEL=14; /* px on screen, at least */
+function sizeLabels(){const px=Math.min(HEAD*.6,Math.max(22,LABEL/scale)).toFixed(1)+'px';for(const m of desk.querySelectorAll('.mat'))m.style.setProperty('--lab',px);}
+const bySel=document.getElementById('by');
+const cov=JSON.parse(document.getElementById('data').textContent),pics=cov.shots||null;
+/* Clipping size, and the grid cell it sits in. */
+const NW=pics?230:196,NH=pics?274:126,CW=NW+14,CH=NH+16;
+document.body.classList.toggle('shots',!!pics);
+let covEls=[],covBy='';
+/* s: the file's own rating. g: Claude's, used only where the file has none. */
+const sentOf=r=>r.s||r.g||'neu',isGuess=r=>!r.s;
+const shortNum=n=>n>=1e6?+(n/1e6).toFixed(1)+'M':n>=1e3?Math.round(n/1e3)+'k':String(n);
+const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const dayName=d=>+d.slice(8)+' '+MONTHS[+d.slice(5,7)-1];
+function paint(el,r,i){
+  const s=sentOf(r,i),g=isGuess(r,i);
+  el.classList.remove('neg','neu','pos');el.classList.add(s);
+  el.querySelector('.tone').textContent=SENTS[s]+(g?'?':'');
+  el.title=r.t+(r.x?'\n\n'+r.x:'')+(g?'\n\nSentiment judged by Claude; the file doesn’t rate it':'');
+}
+function makeClip(r,i){
+  const el=document.createElement('div');el.className='note clip';el.dataset.key=r.id;
+  el.innerHTML='<button class="x" title="Remove from the desk" type="button">×</button><div class="num"><span class="from">'+esc(r.o||'Unknown outlet')+'</span><span class="when">'+(r.d?esc(dayName(r.d)):'')+'</span></div>'+(pics&&r.p!==undefined?'<div class="shot"></div>':'')+'<h3>'+esc(r.t)+'</h3>'+(pics&&r.p===undefined?'<p>'+esc(r.x||'')+'</p><span class="why">'+(r.u?'No screenshot: '+esc(r.w||'not captured'):'No link in the file')+'</span>':'<p hidden></p>')
+    +'<div class="foot"><span class="tone"></span><span>'+(r.r!==undefined?'reach '+shortNum(r.r):'')+'</span>'+(r.u?'<a href="'+esc(r.u)+'" target="_blank" rel="noopener noreferrer" title="Open the article">link</a>':'')+'</div>';
+  sizeNote(el,NW);
+  if(pics&&r.p===undefined)el.classList.add('words');
+  if(pics&&r.p!==undefined){
+    /* Pictures are packed many to a sheet; show this one's square of it. */
+    const per=pics.across*pics.down,k=r.p%per,d=el.querySelector('.shot').style;
+    const sh=Math.floor(r.p/per);d.setProperty('--big','url("'+pics.urls[sh]+'")');d.setProperty('--tiny','url("'+pics.tiny[sh]+'")');d.backgroundSize=pics.across*100+'% '+pics.down*100+'%';
+    d.backgroundPosition=(pics.across>1?k%pics.across/(pics.across-1)*100:0)+'% '+(pics.down>1?Math.floor(k/pics.across)/(pics.down-1)*100:0)+'%';
+  }
+  el.addEventListener('dragstart',e=>e.preventDefault());
+  el.addEventListener('animationend',()=>el.classList.remove('enter'),{once:true});
+  el.querySelector('.x').onclick=()=>{if(dragged===el)dragged=null;el.remove();out.add(r.id);if(sel.delete(el)){state.sel=state.sel.filter(id=>id!==r.id);showSel();}drawTags();if(hit)applyFind();tell();save();};
+  attachDrag(el);paint(el,r,i);return el;
+}
+function setTable(w,h){
+  DW=Math.max(2600,Math.ceil(w));DH=Math.max(1900,Math.ceil(h));
+  world.style.width=DW+'px';world.style.height=DH+'px';sizeWood();
+}
+/* The wood runs past the table on every side, far enough to fill the window at the widest zoom whatever its shape. */
+function sizeWood(){
+  const k=minScale(),x=Math.ceil(Math.max(0,(vw/k-DW)/2)+140/k),y=Math.ceil(Math.max(0,(vh/k-DH)/2)+140/k),w=desk.querySelector('.wood').style;
+  w.left=-x+'px';w.top=-y+'px';w.width=DW+x*2+'px';w.height=DH+y*2+'px';
+}
+function groupsBy(by,list){
+  const map=new Map(),add=(k,label,i)=>{let g=map.get(k);if(!g)map.set(k,g={label,items:[]});g.items.push(i);return g;};
+  const R=cov.rows;
+  if(by==='sentiment'){
+    for(const k in SENTS)map.set(k,{label:SENTS[k],items:[],tint:k});
+    for(const i of list)map.get(sentOf(R[i],i)).items.push(i);
+    return {groups:[...map.values()],shelf:true};
+  }
+  if(by==='date'){
+    const ds=list.map(i=>R[i].d).filter(Boolean).sort(),lo=ds[0],hi=ds[ds.length-1],D=s=>Date.parse(s+'T00:00:00Z'),ISO=t=>new Date(t).toISOString().slice(0,10),DAY=864e5;
+    const start={
+      day:d=>d,
+      week:d=>{const t=D(d);return ISO(t-((new Date(t).getUTCDay()+6)%7)*DAY);},
+      month:d=>d.slice(0,7)+'-01',
+      quarter:d=>d.slice(0,5)+String(Math.floor((+d.slice(5,7)-1)/3)*3+1).padStart(2,'0')+'-01',
+      year:d=>d.slice(0,4)+'-01-01'
+    },next=(u,d)=>{if(u==='day'||u==='week')return ISO(D(d)+(u==='day'?1:7)*DAY);const t=new Date(D(d));t.setUTCMonth(t.getUTCMonth()+(u==='month'?1:u==='quarter'?3:12));return ISO(t.getTime());};
+    const manyYears=lo&&lo.slice(0,4)!==hi.slice(0,4),yr=d=>manyYears?' '+d.slice(0,4):'';
+    const name={day:d=>dayName(d)+yr(d),week:d=>{const e=ISO(D(d)+6*DAY);return (d.slice(5,7)===e.slice(5,7)?+d.slice(8):dayName(d))+'–'+dayName(e)+yr(d);},month:d=>MONTHS[+d.slice(5,7)-1]+' '+d.slice(0,4),quarter:d=>'Q'+((+d.slice(5,7)-1)/3+1)+' '+d.slice(0,4),year:d=>d.slice(0,4)};
+    if(lo)for(const u of ['day','week','month','quarter','year']){
+      const keys=[];for(let k=start[u](lo);k<=hi&&keys.length<=9;k=next(u,k))keys.push(k);
+      if(keys.length>9&&u!=='year')continue;
+      for(const k of keys)map.set(k,{label:name[u](k),items:[]});
+      for(const i of list)if(R[i].d)add(start[u](R[i].d),name[u](start[u](R[i].d)),i);
+      break;
+    }
+    const none=list.filter(i=>!R[i].d),groups=[...map.keys()].sort().map(k=>map.get(k));
+    if(none.length)groups.push({label:'No date',items:none});
+    return {groups,shelf:true,rise:true};
+  }
+  if(by==='reach'){
+    const tiers=[[1e6,'Over 1M'],[1e5,'100k to 1M'],[1e4,'10k to 100k'],[0,'Under 10k']];
+    for(const t of tiers)map.set(t[1],{label:t[1],items:[]});
+    for(const i of list){const r=R[i].r;if(r===undefined)add('none','Reach unknown',i);else map.get(tiers.find(t=>r>=t[0])[1]).items.push(i);}
+    return {groups:[...map.values()].filter(g=>g.items.length),shelf:true};
+  }
+  const c=by==='outlet'?-1:+by.slice(4),val=i=>(c<0?R[i].o:R[i].c[c])||'';
+  for(const i of list){const v=val(i);add(v.toLowerCase(),v||'Not given',i);}
+  let groups=[...map.values()].sort((a,b)=>b.items.length-a.items.length);
+  if(groups.length>12)groups=[...groups.slice(0,11),{label:'Everyone else',items:groups.slice(11).flatMap(g=>g.items)}];
+  return {groups,shelf:false};
+}
+/* Pick the arrangement that shows everything at the largest size in this pane. */
+function layout(sorted,pane){
+  let fit=1,L;
+  for(let n=0;n<12;n++){
+    HEAD=Math.max(58,Math.ceil(LABEL*1.75/fit));L=layoutAt(sorted,pane,fit);
+    /* Zooming right out can go a little past the fitted view; allow for that too. */
+    const seen=Math.min(1,L.fit),got=Math.max(seen*.6,Math.min(seen,pane[0]/(Math.max(2600,L.W+120)+40),pane[1]/(Math.max(1900,L.H+120)+40)));
+    if(Math.abs(got-fit)<fit*.02)break;fit=n>5?(fit+got)/2:got;
+  }
+  return L;
+}
+function layoutAt({groups,shelf,rise},[vw,vh],at){
+  let best=null;
+  const consider=(mats,W,H)=>{const fit=Math.min(vw/(W+50),vh/(H+50));if(!best||fit>best.fit*1.001)best={fit,mats,W,H};};
+  /* Never narrower than the label. */
+  const room=(shelf||groups.length<=4?vw*.92/groups.length:vw*.9)/at-GAP;
+  const wide=(g,cols)=>Math.max(cols*CW+PAD*2,Math.min(room,Math.ceil(Math.min(26,g.label.length+String(g.items.length).length+1.5)*.6*Math.max(22,LABEL/at))+40));
+  const size=(g,n,cols)=>({w:wide(g,cols),h:Math.max(1,Math.ceil(n/cols))*CH+HEAD+PAD});
+  if(shelf||groups.length<=4){
+    const most=Math.max(1,...groups.map(g=>g.items.length));
+    for(let rows=1;rows<=most;rows++){
+      let x=0;const H=rows*CH+HEAD+PAD,mats=groups.map(g=>{const cols=Math.max(1,Math.ceil(g.items.length/rows)),m={g,cols,x,y:0,w:wide(g,cols),h:H,rows,rise};x+=m.w+GAP;return m;});
+      consider(mats,x-GAP,H);
+    }
+  }
+  if(!shelf){
+    const blocks=groups.map(g=>{const cols=Math.max(1,Math.round(Math.sqrt(g.items.length*.9)));return {g,cols,...size(g,g.items.length,cols)};});
+    const widest=Math.max(...blocks.map(b=>b.w)),sum=blocks.reduce((s,b)=>s+b.w+GAP,0);
+    for(let T=widest;T<=sum+CW;T+=CW/2){
+      let x=0,y=0,rowH=0,W=0;const mats=[];
+      for(const b of blocks){if(x&&x+b.w>T){y+=rowH+GAP;x=0;rowH=0;}mats.push({...b,x,y});x+=b.w+GAP;W=Math.max(W,x-GAP);rowH=Math.max(rowH,b.h);}
+      consider(mats,W,y+rowH);
+    }
+  }
+  return best;
+}
+function tell(){
+  const n=cov.rows.length-out.size,mine=cov.rows.filter(r=>!out.has(r.id)&&isGuess(r)).length,back=document.getElementById('back');
+  back.hidden=!out.size;back.textContent='Put back '+out.size;
+  setStatus(n+(out.size?' of '+cov.rows.length:'')+' clippings'+(cov.total>cov.rows.length?' (first '+cov.rows.length+' of '+cov.total+')':'')+' · “'+cov.name+'”'+(cov.dup?' · '+cov.dup+' duplicates skipped':'')+(state.piles.length?' · '+state.piles.length+(state.piles.length===1?' pile':' piles'):'')+(mine?' · sentiment judged by Claude for '+mine+' (marked ?)':''),'live');
+}
+/* fresh: a new sort or tidy, which forgets hand-made positions. Otherwise lay out as it was saved. */
+function arrange(by,fresh){
+  if(fresh){state.gone=[...out];state.pos={};state.pane=null;state.tray=state.piles.flatMap(p=>p.ids).filter(id=>!out.has(id));}
+  tell();vw=wrap.clientWidth;vh=wrap.clientHeight; /* the status line can wrap and change the space left */
+  const without=new Set([...state.gone,...state.tray]),tray=new Set(state.tray),moved=Object.keys(state.pos).length||out.size||without.size;
+  if(!state.pane||!moved)state.pane=[vw,vh];
+  const pane=state.pane,shown=el=>!out.has(el.dataset.key);
+  const list=cov.rows.map((r,i)=>i).filter(i=>{const id=cov.rows[i].id;return !without.has(id)||(!out.has(id)&&!state.pos[id]&&!tray.has(id));});
+  covBy=by;state.by=by.startsWith('col:')?'col:'+cov.cols[+by.slice(4)]:by;bySel.value=by;pick([]);
+  list.sort((a,b)=>(cov.rows[b].r||0)-(cov.rows[a].r||0)||(cov.rows[b].d||'').localeCompare(cov.rows[a].d||'')||a-b);
+  const sorted=groupsBy(by,list);if(!list.length&&!sorted.groups.length)sorted.groups.push({label:'Everything is in piles',items:[]});
+  /* Named piles keep out of the sort: they wait in a row underneath it. */
+  const L=layout(sorted,tray.size?[pane[0],pane[1]*.78]:pane),M=60,wide=Math.max(L.W,1400);
+  let px=M,py=M+L.H+GAP+110,deep=0,pz=100000;
+  for(const p of state.piles){
+    const m=p.ids.filter(id=>tray.has(id)&&!out.has(id)&&!state.pos[id]);if(!m.length)continue;
+    const sx=Math.min(16,150/m.length),sy=Math.min(14,130/m.length),w=NW+(m.length-1)*sx;
+    if(px>M&&px+w>M+wide){px=M;py+=deep+GAP+110;deep=0;}
+    m.forEach((id,k)=>{state.pos[id]=[Math.round(px+k*sx),Math.round(py+k*sy),((k*5)%5)-2,20000+pz++%100000];});
+    px+=w+90;deep=Math.max(deep,NH+(m.length-1)*sy);
+  }
+  let tw=L.W+M*2,th=L.H+M*2;for(const id in state.pos){const q=state.pos[id];tw=Math.max(tw,q[0]+NW+M);th=Math.max(th,q[1]+NH+M);}
+  setTable(tw,th);
+  desk.querySelectorAll('.mat').forEach(m=>m.remove());
+  const els=covEls.filter(shown),fresh_=els.filter(el=>!el.isConnected),fit=Math.min(1,pane[0]/(L.W+80),pane[1]/(L.H+80));
+  covEls.forEach(el=>{if(!shown(el))el.remove();});
+  if(els.length<=250)glide(els.filter(el=>el.isConnected));
+  const frag=document.createDocumentFragment();topZ=10;
+  for(const m of L.mats){
+    const d=document.createElement('div');d.className='mat '+(m.g.tint||'');
+    d.style.cssText='left:'+(M+m.x)+'px;top:'+(M+m.y)+'px;width:'+m.w+'px;height:'+m.h+'px;--head:'+HEAD+'px';
+    d.innerHTML='<div class="lab"><b>'+esc(m.g.label)+'</b><span>'+m.g.items.length+'</span></div>';frag.append(d);
+    m.g.items.forEach((i,k)=>{
+      const col=k%m.cols,row=m.rise?m.rows-1-Math.floor(k/m.cols):Math.floor(k/m.cols),el=covEls[i];
+      setPos(el,M+m.x+PAD+7+col*CW,M+m.y+HEAD+4+row*CH,(((i*5)%5)-2)*.5);el.style.zIndex=String(++topZ);
+    });
+  }
+  for(const el of els){const p=state.pos[el.dataset.key];if(p){setPos(el,p[0],p[1],p[2]);el.style.zIndex=String(p[3]);topZ=Math.max(topZ,p[3]);}}
+  if(fresh_.length<=250)fresh_.forEach((el,k)=>{el.classList.add('enter');el.style.animationDelay=Math.min(600,k*12)+'ms';});
+  fresh_.forEach(el=>frag.append(el));desk.append(frag);
+  drawTags();if(hit)applyFind();
+  fitContent();sizeLabels();
+  if(fresh)save();
+}
+function fillMenu(){
+  const has=f=>cov.rows.some(f),o=[['sentiment','Sentiment']];
+  if(has(r=>r.d))o.push(['date','Date']);if(has(r=>r.o))o.push(['outlet','Outlet']);if(has(r=>r.r!==undefined))o.push(['reach','Reach']);
+  cov.cols.forEach((c,i)=>o.push(['col:'+i,c]));
+  bySel.innerHTML=o.map(([v,t])=>'<option value="'+v+'">Sort by '+esc(t.split(' ').map(x=>x.length>1&&x===x.toUpperCase()?x:x.toLowerCase()).join(' '))+'</option>').join('');
+  return o.map(x=>x[0]);
+}
+/* Removed clippings come back as a pile in the middle of the view. */
+document.getElementById('back').onclick=()=>{
+  const els=covEls.filter(el=>out.has(el.dataset.key)),n=els.length,step=Math.min(22,260/n);
+  const cx=(vw/2-tx)/scale-NW/2-(n-1)*step/2,cy=(vh/2-ty)/scale-NH/2-(n-1)*step/2,x=Math.max(0,Math.min(DW-NW-4-n*step,cx)),y=Math.max(0,Math.min(DH-NH-4-n*step,cy));
+  out.clear();
+  els.forEach((el,i)=>{el.classList.remove('enter');setPos(el,x+i*step,y+i*step,((i*5)%5)-2);el.style.zIndex=String(++topZ);desk.append(el);});
+  persist(...els);pick(els);tell();if(hit)applyFind();
+};
+bySel.onchange=()=>{arrange(bySel.value,true);bySel.blur();};
+/* A link opens in a new tab. If nothing opened (some viewers block it), the address is copied instead. */
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);return true;}catch(e){}
+  const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;opacity:0';document.body.append(t);t.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch(e){}t.remove();return ok;
+}
+desk.addEventListener('click',e=>{
+  const a=e.target.closest('a');if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;
+  let went=false;const go=()=>{went=true;};
+  addEventListener('blur',go,{once:true});document.addEventListener('visibilitychange',go,{once:true});
+  setTimeout(async()=>{
+    removeEventListener('blur',go);document.removeEventListener('visibilitychange',go);
+    if(went||document.hidden)return;
+    if(await copy(a.href)){a.textContent='link copied';setTimeout(()=>{a.textContent='link';},1400);}
+    else setStatus('Couldn’t open or copy it: '+a.href,'err');
+  },900);
+});
+/* ---- Start: the saved layout first, then the desk, so nothing jumps after it appears ---- */
+const usable=s=>s&&s.v===1&&s.pos&&typeof s.pos==='object';
+function restore(s){
+  const ids=new Set(cov.rows.map(r=>r.id)),num=v=>typeof v==='number'&&Number.isFinite(v),ways=fillMenu();
+  let by='sentiment';out.clear();state.gone=[];state.pos={};state.pane=null;state.piles=[];state.tray=[];state.sel=[];quiet=true;
+  let picked=[];
+  if(usable(s)){
+    const taken=new Set(),list=v=>Array.isArray(v)?v:[];
+    for(const p of list(s.piles)){
+      if(!p||typeof p.name!=='string'||!p.name.trim())continue;
+      const mine=list(p.ids).filter(id=>ids.has(id)&&!taken.has(id)&&taken.add(id));
+      if(mine.length)state.piles.push({name:p.name.slice(0,40),ids:mine,...(p.auto===true?{auto:true}:{})});
+    }
+    picked=list(s.sel).filter(id=>ids.has(id));
+    const c=typeof s.by==='string'&&s.by.startsWith('col:')?cov.cols.indexOf(s.by.slice(4)):-1,want=c>=0?'col:'+c:s.by;
+    if(ways.includes(want)){
+      by=want;
+      for(const id of Array.isArray(s.out)?s.out:[])if(ids.has(id))out.add(id);
+      if((s.size||126)===NH&&(s.lay===2||!Object.keys(s.pos).length)){
+      state.tray=list(s.tray).filter(id=>ids.has(id));
+      state.gone=(Array.isArray(s.gone)?s.gone:[]).filter(id=>ids.has(id));
+      for(const id in s.pos){const p=s.pos[id];if(ids.has(id)&&Array.isArray(p)&&p.length===4&&p.every(num))state.pos[id]=[...p];}
+      if(Array.isArray(s.pane)&&s.pane.length===2&&s.pane.every(v=>num(v)&&v>0))state.pane=[...s.pane];
+      }else{state.gone=[...out];state.tray=[...taken].filter(id=>!out.has(id));}
+    }
+  }
+  arrange(by,false);
+  pick(picked.filter(id=>!out.has(id)).map(id=>clip.get(id)));state.sel=picked.filter(id=>!out.has(id));quiet=false;
+}
+/* This person's own private document in the artifact's storage; null when there is no storage here. */
+async function openRemote(){
+  if(!(window.claude&&window.claude.use))return null;
+  try{
+    const [db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]),id=db&&user&&await user.id();
+    if(!id)return null;
+    const doc=db.doc('data/users/'+id+'/layout'),snap=await doc.get();
+    remote=doc;if(dirty)saveRemote();
+    return snap.exists?snap.data():null;
+  }catch(e){return null;}
+}
+/* Every sheet is decoded before anything is shown, so no picture arrives late. */
+async function openPics(){
+  if(!pics)return;
+  pics.urls=[];pics.tiny=[];pics.kept=await Promise.all(pics.sheets.map(async(src,i)=>{
+    const raw=atob(src.slice(src.indexOf(',')+1)),b=new Uint8Array(raw.length);for(let k=0;k<raw.length;k++)b[k]=raw.charCodeAt(k);
+    const img=new Image();img.src=pics.urls[i]=URL.createObjectURL(new Blob([b],{type:'image/jpeg'}));
+    try{await img.decode();}catch(e){return img;}
+    /* A third-size copy for when the whole desk is in view: hundreds of full pictures at once can exhaust a graphics card. */
+    const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth/3);c.height=Math.round(img.naturalHeight/3);
+    const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
+    const small=await new Promise(r=>c.toBlob(r,'image/jpeg',.86));c.width=0;
+    pics.tiny[i]=small?URL.createObjectURL(small):pics.urls[i];const t=new Image();t.src=pics.tiny[i];try{await t.decode();}catch(e){}
+    return t;
+  }));
+  pics.sheets=null;
+}
+(async()=>{
+  const far=openRemote();
+  await openPics();
+  covEls=cov.rows.map(makeClip);covEls.forEach(el=>clip.set(el.dataset.key,el));
+  let local=null;try{local=JSON.parse(localStorage.getItem(KEY));}catch(e){}
+  if(!usable(local))local=null;
+  const first=local||await Promise.race([far,new Promise(r=>setTimeout(r,4000,null))]);
+  if(!(vw&&vh))await new Promise(r=>{sized=r;});
+  sized=null;restore(first);
+  const late=await far;
+  if(usable(late)&&!touched&&!dragged&&!box&&(!first||late.at>first.at))restore(late);
+})();
+</script>
+</body></html>

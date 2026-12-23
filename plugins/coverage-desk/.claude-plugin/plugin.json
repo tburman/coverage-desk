@@ -1,0 +1,5 @@
+{
+  "name": "coverage-desk",
+  "description": "Turns a media coverage spreadsheet into an interactive tabletop of paper clippings you can sort, filter and pile up",
+  "author": { "name": "tburman" }
+}

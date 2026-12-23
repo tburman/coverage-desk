@@ -1,0 +1,12 @@
+{
+  "name": "tburman-coverage-desk",
+  "description": "Coverage Desk: turn a media coverage spreadsheet into an interactive desk of press clippings",
+  "owner": { "name": "tburman" },
+  "plugins": [
+    {
+      "name": "coverage-desk",
+      "source": "./plugins/coverage-desk",
+      "description": "Turns a media coverage spreadsheet into an interactive tabletop of paper clippings you can sort, filter and pile up"
+    }
+  ]
+}
